@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <title>GS Group</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+    }
+
+    body {
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: linear-gradient(135deg, #090d1a, #1e1b4b);
+      color: #f8fafc;
+    }
+
+    .logo {
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 1.8rem;
+      background: linear-gradient(135deg, #6366f1, #06b6d4);
+      box-shadow: 0 12px 30px rgba(79, 70, 229, .45);
+    }
+
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+
+    p {
+      font-size: .92rem;
+      color: #94a3b8;
+    }
+
+    .spin {
+      width: 28px;
+      height: 28px;
+      border: 3px solid rgba(255, 255, 255, .15);
+      border-top-color: #6366f1;
+      border-radius: 50%;
+      animation: g .8s linear infinite;
+    }
+
+    @keyframes g {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="logo">GS</div>
+  <h1>GS Group</h1>
+  <div class="spin"></div>
+  <p>Iniciando servidor local...</p>
+</body>
+
+</html>

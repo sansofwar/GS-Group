@@ -1,0 +1,7 @@
+{
+  "name": "gs-group-offline",
+  "version": "1.1.0",
+  "releaseNotes": "Botão de atualização automática no topo do app, modo temporário sem login com aviso de risco, exportação em PDF e banco SQLite local.",
+  "description": "GS Group Offline — Aplicativo Desktop instalável com banco de dados local",
+  "main": "main.js"
+}

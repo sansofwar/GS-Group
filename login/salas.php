@@ -1,0 +1,886 @@
+<?php
+require 'db.php';
+$usuario = exigir_login();
+$pagina  = 'salas';
+$uid     = (int) $usuario['id'];
+$cargo   = cargo_usuario($usuario);
+$info    = cargo_info($cargo);
+$erro    = $_SESSION['sala_erro'] ?? '';
+$sucesso = $_SESSION['sala_ok'] ?? '';
+unset($_SESSION['sala_erro'], $_SESSION['sala_ok']);
+
+function voltar_sala($salaId = 0, $msg = '', $ehErro = false, $aba = '') {
+    if ($msg !== '') $_SESSION[$ehErro ? 'sala_erro' : 'sala_ok'] = $msg;
+    $p = array_filter(['sala' => $salaId, 'aba' => $aba]);
+    header('Location: salas.php' . ($p ? '?' . http_build_query($p) : ''));
+    exit;
+}
+
+function buscar_sala($id) {
+    global $pdo;
+    $s = $pdo->prepare('SELECT * FROM salas WHERE id = ?');
+    $s->execute([(int) $id]);
+    return $s->fetch() ?: null;
+}
+
+function papel_na_sala($sala, $uid) {
+    global $pdo;
+    if (!$sala) return null;
+    if ((int) $sala['dono_id'] === (int) $uid) return 'dono';
+    $s = $pdo->prepare("SELECT permissao FROM sala_membros WHERE sala_id = ? AND usuario_id = ? AND status = 'aceito'");
+    $s->execute([(int) $sala['id'], (int) $uid]);
+    $p = $s->fetchColumn();
+    return ($p && isset(PERMISSOES_SALA[$p]) && $p !== 'dono') ? $p : null;
+}
+
+function nivel_papel($papel) {
+    return isset(PERMISSOES_SALA[$papel]) ? PERMISSOES_SALA[$papel]['nivel'] : 0;
+}
+
+function selo_papel($papel) {
+    $p = isset(PERMISSOES_SALA[$papel]) ? $papel : 'leitor';
+    $i = PERMISSOES_SALA[$p];
+    return '<span class="selo papel-' . e($p) . '">' . $i['icone'] . ' ' . e($i['nome']) . '</span>';
+}
+
+function perms_atribuiveis_sala($meuPapel) {
+    $niv = nivel_papel($meuPapel);
+    $res = [];
+    foreach (PERMISSOES_SALA as $k => $v) {
+        if ($k === 'dono') continue;
+        if ($meuPapel === 'dono' || $v['nivel'] < $niv) {
+            $res[$k] = $v;
+        }
+    }
+    return $res;
+}
+
+function pode_editar_card($papel, $card, $uid) {
+    $n = nivel_papel($papel);
+    if ($n >= 3) return true;
+    return $n === 2 && ((int) $card['autor_id'] === $uid || (int) $card['responsavel_id'] === $uid);
+}
+
+function pode_excluir_card($papel, $card, $uid) {
+    $n = nivel_papel($papel);
+    if ($n >= 3) return true;
+    return $n === 2 && (int) $card['autor_id'] === $uid;
+}
+
+// ===== Processamento de ações =====
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $acao   = $_POST['acao'] ?? '';
+    $salaId = (int) ($_POST['sala_id'] ?? 0);
+
+    if (!csrf_ok()) {
+        voltar_sala($salaId, 'Sessão expirada. Tente novamente.', true);
+    }
+
+    if ($acao === 'criar_sala') {
+        $s = $pdo->prepare('SELECT COUNT(*) FROM salas WHERE dono_id = ?');
+        $s->execute([$uid]);
+        $qtdMinhas = (int) $s->fetchColumn();
+        if ($info['max_salas'] !== null && $qtdMinhas >= $info['max_salas']) {
+            $msg = $info['max_salas'] === 0
+                ? "Seu cargo ({$info['nome']}) não permite criar salas, mas você pode entrar em salas onde for convidado."
+                : "Limite de {$info['max_salas']} sala(s) atingido para o cargo {$info['nome']}.";
+            voltar_sala(0, $msg, true);
+        }
+        $nome = trim($_POST['nome'] ?? '');
+        $desc = trim($_POST['descricao'] ?? '');
+        $cor  = cor_valida($_POST['cor'] ?? '#4f46e5');
+        if ($nome === '') voltar_sala(0, 'Informe um nome para a sala.', true);
+
+        $pdo->prepare('INSERT INTO salas (dono_id, nome, descricao, cor) VALUES (?, ?, ?, ?)')
+            ->execute([$uid, mb_substr($nome, 0, 80), mb_substr($desc, 0, 240), $cor]);
+        voltar_sala((int) $pdo->lastInsertId(), "Sala \"$nome\" criada!");
+    }
+
+    $sala = buscar_sala($salaId);
+    $meuPapel = papel_na_sala($sala, $uid);
+    if (!$sala || !$meuPapel) {
+        voltar_sala(0, 'Acesso negado: você não faz parte desta sala.', true);
+    }
+    $meuNivel = nivel_papel($meuPapel);
+    $atrib    = perms_atribuiveis_sala($meuPapel);
+
+    switch ($acao) {
+        case 'excluir_sala':
+            if ($meuPapel !== 'dono') voltar_sala($salaId, 'Apenas o dono pode excluir a sala.', true);
+            $pdo->prepare('DELETE FROM sala_mensagens WHERE sala_id = ?')->execute([$salaId]);
+            $pdo->prepare('DELETE FROM sala_leitura WHERE sala_id = ?')->execute([$salaId]);
+            $pdo->prepare('DELETE FROM sala_quadro WHERE sala_id = ?')->execute([$salaId]);
+            $pdo->prepare('DELETE FROM sala_membros WHERE sala_id = ?')->execute([$salaId]);
+            $pdo->prepare('DELETE FROM salas WHERE id = ?')->execute([$salaId]);
+            voltar_sala(0, 'Sala excluída.');
+
+        case 'sair_sala':
+            if ($meuPapel === 'dono') voltar_sala($salaId, 'O dono não pode sair da própria sala (exclua-a se desejar).', true);
+            $pdo->prepare('DELETE FROM sala_membros WHERE sala_id = ? AND usuario_id = ?')->execute([$salaId, $uid]);
+            voltar_sala(0, 'Você saiu da sala.');
+
+        case 'convidar':
+            if ($meuNivel < 4) voltar_sala($salaId, 'Você não tem permissão para convidar membros.', true, 'membros');
+            $alvoTxt = trim($_POST['alvo'] ?? '');
+            $perm    = $_POST['permissao'] ?? 'colaborador';
+            if (!isset($atrib[$perm])) voltar_sala($salaId, 'Você não pode atribuir esta permissão.', true, 'membros');
+
+            $s = $pdo->prepare('SELECT id, nome FROM usuarios WHERE email = ? COLLATE NOCASE OR nome = ? COLLATE NOCASE LIMIT 1');
+            $s->execute([$alvoTxt, $alvoTxt]);
+            $conv = $s->fetch();
+            if (!$conv) voltar_sala($salaId, "Usuário \"$alvoTxt\" não encontrado.", true, 'membros');
+            if ((int) $conv['id'] === (int) $sala['dono_id']) voltar_sala($salaId, 'Este usuário já é o dono da sala.', true, 'membros');
+
+            $ja = $pdo->prepare('SELECT status FROM sala_membros WHERE sala_id = ? AND usuario_id = ?');
+            $ja->execute([$salaId, $conv['id']]);
+            $stAtual = $ja->fetchColumn();
+
+            if ($stAtual === 'aceito') {
+                $pdo->prepare('UPDATE sala_membros SET permissao = ? WHERE sala_id = ? AND usuario_id = ?')
+                    ->execute([$perm, $salaId, $conv['id']]);
+                voltar_sala($salaId, "Permissão de {$conv['nome']} atualizada para " . PERMISSOES_SALA[$perm]['nome'] . '!', false, 'membros');
+            } else {
+                $pdo->prepare("INSERT INTO sala_membros (sala_id, usuario_id, permissao, status, convidado_por, notificado)
+                               VALUES (?, ?, ?, 'pendente', ?, 0)
+                               ON CONFLICT(sala_id, usuario_id) DO UPDATE SET permissao = excluded.permissao, status = 'pendente', convidado_por = excluded.convidado_por, notificado = 0")
+                    ->execute([$salaId, $conv['id'], $perm, $uid]);
+                voltar_sala($salaId, "Convite enviado para {$conv['nome']} (" . PERMISSOES_SALA[$perm]['nome'] . '). Aguardando aceitação.', false, 'membros');
+            }
+
+        case 'alterar_perm':
+            if ($meuNivel < 4) voltar_sala($salaId, 'Sem permissão para alterar cargos na sala.', true, 'membros');
+            $alvoId = (int) ($_POST['usuario_id'] ?? 0);
+            $perm   = $_POST['permissao'] ?? '';
+            $papelAlvo = papel_na_sala($sala, $alvoId);
+            if (!$papelAlvo || $papelAlvo === 'dono') voltar_sala($salaId, 'Membro inválido.', true, 'membros');
+            if ($meuPapel !== 'dono' && nivel_papel($papelAlvo) >= $meuNivel) {
+                voltar_sala($salaId, 'Você só pode alterar membros de nível abaixo do seu.', true, 'membros');
+            }
+            if (!isset($atrib[$perm])) voltar_sala($salaId, 'Você não pode atribuir esta permissão.', true, 'membros');
+
+            $pdo->prepare('UPDATE sala_membros SET permissao = ? WHERE sala_id = ? AND usuario_id = ?')
+                ->execute([$perm, $salaId, $alvoId]);
+            voltar_sala($salaId, 'Permissão atualizada!', false, 'membros');
+
+        case 'remover_membro':
+            if ($meuNivel < 4) voltar_sala($salaId, 'Sem permissão para remover membros.', true, 'membros');
+            $alvoId = (int) ($_POST['usuario_id'] ?? 0);
+            if ($alvoId === (int) $sala['dono_id']) voltar_sala($salaId, 'Não é possível remover o dono da sala.', true, 'membros');
+            $sAlvo = $pdo->prepare('SELECT permissao, status FROM sala_membros WHERE sala_id = ? AND usuario_id = ?');
+            $sAlvo->execute([$salaId, $alvoId]);
+            $mAlvo = $sAlvo->fetch();
+            if (!$mAlvo) voltar_sala($salaId, 'Membro ou convite não encontrado.', true, 'membros');
+            if ($meuPapel !== 'dono' && $mAlvo['status'] === 'aceito' && nivel_papel($mAlvo['permissao']) >= $meuNivel) {
+                voltar_sala($salaId, 'Você só pode remover membros de nível abaixo do seu.', true, 'membros');
+            }
+            $pdo->prepare('DELETE FROM sala_membros WHERE sala_id = ? AND usuario_id = ?')->execute([$salaId, $alvoId]);
+            voltar_sala($salaId, $mAlvo['status'] === 'pendente' ? 'Convite cancelado.' : 'Membro removido da sala.', false, 'membros');
+
+        case 'salvar_item':
+            $itemId = (int) ($_POST['item_id'] ?? 0);
+            $titulo = trim($_POST['titulo'] ?? '');
+            $desc   = trim($_POST['descricao'] ?? '');
+            $prio   = in_array($_POST['prioridade'] ?? '', ['baixa', 'normal', 'alta'], true) ? $_POST['prioridade'] : 'normal';
+            $status = in_array($_POST['status'] ?? '', ['fazer', 'andamento', 'concluido'], true) ? $_POST['status'] : 'fazer';
+            $respId = (int) ($_POST['responsavel_id'] ?? 0);
+            $respVal = ($respId && papel_na_sala($sala, $respId)) ? $respId : null;
+            $dtRaw  = trim($_POST['data_hora'] ?? '');
+            $dtFmt  = '';
+            if ($dtRaw !== '') {
+                $dt = DateTime::createFromFormat('Y-m-d\TH:i', $dtRaw);
+                if ($dt) $dtFmt = $dt->format('Y-m-d H:i');
+            }
+
+            if ($titulo === '') voltar_sala($salaId, 'Informe um título para o lembrete do quadro.', true);
+
+            if ($itemId) {
+                $s = $pdo->prepare('SELECT * FROM sala_quadro WHERE id = ? AND sala_id = ?');
+                $s->execute([$itemId, $salaId]);
+                $card = $s->fetch();
+                if (!$card || !pode_editar_card($meuPapel, $card, $uid)) {
+                    voltar_sala($salaId, 'Você não tem permissão para editar este lembrete.', true);
+                }
+                $pdo->prepare('UPDATE sala_quadro SET titulo = ?, descricao = ?, data_hora = ?, prioridade = ?, status = ?, responsavel_id = ? WHERE id = ?')
+                    ->execute([mb_substr($titulo, 0, 120), mb_substr($desc, 0, 500), $dtFmt, $prio, $status, $respVal, $itemId]);
+                registrar_evento_sala($salaId, $uid, "editou o lembrete \"$titulo\"");
+                voltar_sala($salaId, 'Lembrete do quadro atualizado!');
+            } else {
+                if ($meuNivel < 2) voltar_sala($salaId, 'Leitores não podem criar lembretes no quadro.', true);
+                $pdo->prepare('INSERT INTO sala_quadro (sala_id, autor_id, responsavel_id, titulo, descricao, data_hora, prioridade, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$salaId, $uid, $respVal, mb_substr($titulo, 0, 120), mb_substr($desc, 0, 500), $dtFmt, $prio, $status]);
+                registrar_evento_sala($salaId, $uid, "adicionou \"$titulo\" ao quadro");
+                voltar_sala($salaId, 'Lembrete adicionado ao quadro!');
+            }
+
+        case 'mover_item':
+            $itemId = (int) ($_POST['item_id'] ?? 0);
+            $status = in_array($_POST['status'] ?? '', ['fazer', 'andamento', 'concluido'], true) ? $_POST['status'] : '';
+            $s = $pdo->prepare('SELECT * FROM sala_quadro WHERE id = ? AND sala_id = ?');
+            $s->execute([$itemId, $salaId]);
+            $card = $s->fetch();
+            if (!$card || !$status || !pode_editar_card($meuPapel, $card, $uid)) {
+                voltar_sala($salaId, 'Sem permissão para mover este lembrete.', true);
+            }
+            $pdo->prepare('UPDATE sala_quadro SET status = ? WHERE id = ?')->execute([$status, $itemId]);
+            $nomesSt = ['fazer' => 'A fazer', 'andamento' => 'Em andamento', 'concluido' => 'Concluído'];
+            registrar_evento_sala($salaId, $uid, "moveu \"{$card['titulo']}\" para {$nomesSt[$status]}");
+            voltar_sala($salaId);
+
+        case 'excluir_item':
+            $itemId = (int) ($_POST['item_id'] ?? 0);
+            $s = $pdo->prepare('SELECT * FROM sala_quadro WHERE id = ? AND sala_id = ?');
+            $s->execute([$itemId, $salaId]);
+            $card = $s->fetch();
+            if (!$card || !pode_excluir_card($meuPapel, $card, $uid)) {
+                voltar_sala($salaId, 'Sem permissão para excluir este lembrete.', true);
+            }
+            $pdo->prepare('DELETE FROM sala_quadro WHERE id = ?')->execute([$itemId]);
+            voltar_sala($salaId, 'Lembrete removido do quadro.');
+    }
+}
+
+// ===== Listagem de salas do usuário (próprias e convidadas) =====
+$s = $pdo->prepare("SELECT s.*, 'dono' AS meu_papel,
+                    (SELECT COUNT(*) FROM sala_membros m WHERE m.sala_id = s.id AND m.status = 'aceito') + 1 AS qtd_membros,
+                    (SELECT COUNT(*) FROM sala_quadro q WHERE q.sala_id = s.id AND q.status <> 'concluido') AS qtd_abertos
+                    FROM salas s WHERE s.dono_id = ? ORDER BY s.nome COLLATE NOCASE");
+$s->execute([$uid]);
+$minhasSalas = $s->fetchAll();
+
+$s = $pdo->prepare("SELECT s.*, m.permissao AS meu_papel, d.nome AS dono_nome,
+                    (SELECT COUNT(*) FROM sala_membros m2 WHERE m2.sala_id = s.id AND m2.status = 'aceito') + 1 AS qtd_membros,
+                    (SELECT COUNT(*) FROM sala_quadro q WHERE q.sala_id = s.id AND q.status <> 'concluido') AS qtd_abertos
+                    FROM salas s
+                    JOIN sala_membros m ON m.sala_id = s.id AND m.usuario_id = ? AND m.status = 'aceito'
+                    JOIN usuarios d ON d.id = s.dono_id
+                    ORDER BY s.nome COLLATE NOCASE");
+$s->execute([$uid]);
+$salasConvidadas = $s->fetchAll();
+
+// Sala selecionada
+$salaAtual = null;
+$meuPapel  = null;
+$aba       = in_array($_GET['aba'] ?? '', ['quadro', 'chat', 'membros'], true) ? $_GET['aba'] : 'quadro';
+$criandoSala = isset($_GET['nova']);
+
+if (isset($_GET['sala'])) {
+    $cand = buscar_sala($_GET['sala']);
+    $p    = papel_na_sala($cand, $uid);
+    if ($cand && $p) {
+        $salaAtual = $cand;
+        $meuPapel  = $p;
+    } else {
+        $erro = 'Acesso negado: você não foi convidado para esta sala.';
+    }
+} elseif (!$criandoSala && ($minhasSalas || $salasConvidadas)) {
+    $primeira  = $minhasSalas[0] ?? $salasConvidadas[0];
+    $salaAtual = $primeira;
+    $meuPapel  = $primeira['meu_papel'];
+}
+
+$membros = [];
+$convitesPendentes = [];
+$colunas = ['fazer' => [], 'andamento' => [], 'concluido' => []];
+$editItem = null;
+
+if ($salaAtual) {
+    $sid = (int) $salaAtual['id'];
+
+    // Dono + membros aceitos
+    $s = $pdo->prepare("SELECT u.id, u.nome, u.email, u.cor, u.foto, 'dono' AS permissao FROM usuarios u WHERE u.id = ?");
+    $s->execute([$salaAtual['dono_id']]);
+    if ($d = $s->fetch()) $membros[] = $d;
+
+    $s = $pdo->prepare("SELECT u.id, u.nome, u.email, u.cor, u.foto, m.permissao, m.status
+                        FROM sala_membros m JOIN usuarios u ON u.id = m.usuario_id
+                        WHERE m.sala_id = ? ORDER BY u.nome COLLATE NOCASE");
+    $s->execute([$sid]);
+    foreach ($s->fetchAll() as $m) {
+        if (($m['status'] ?? 'aceito') === 'pendente') $convitesPendentes[] = $m;
+        else $membros[] = $m;
+    }
+
+    // Cards do quadro
+    $s = $pdo->prepare("SELECT q.*,
+                        a.nome AS autor_nome, a.cor AS autor_cor, a.foto AS autor_foto,
+                        r.nome AS resp_nome,  r.cor AS resp_cor,  r.foto AS resp_foto
+                        FROM sala_quadro q
+                        JOIN usuarios a ON a.id = q.autor_id
+                        LEFT JOIN usuarios r ON r.id = q.responsavel_id
+                        WHERE q.sala_id = ?
+                        ORDER BY CASE q.prioridade WHEN 'alta' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, q.id DESC");
+    $s->execute([$sid]);
+    foreach ($s->fetchAll() as $c) {
+        $st = isset($colunas[$c['status']]) ? $c['status'] : 'fazer';
+        $colunas[$st][] = $c;
+        if (isset($_GET['editar_item']) && (int) $_GET['editar_item'] === (int) $c['id'] && pode_editar_card($meuPapel, $c, $uid)) {
+            $editItem = $c;
+        }
+    }
+}
+
+$meuNivel   = $meuPapel ? nivel_papel($meuPapel) : 0;
+$atrib      = $meuPapel ? perms_atribuiveis_sala($meuPapel) : [];
+$agora      = date('Y-m-d H:i');
+$coresSala  = ['#4f46e5', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6'];
+$prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '🔴 Alta'];
+?>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><?= $salaAtual ? e($salaAtual['nome']) . ' · ' : '' ?>Salas · GS Group</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/svg+xml" href="icon.svg">
+    <link rel="stylesheet" href="style.css?v=<?= filemtime(__DIR__ . '/style.css') ?>">
+    <script src="theme.js"></script>
+</head>
+<body class="app tela-cheia">
+    <?php include 'nav.php'; ?>
+
+    <main class="notas-layout">
+        <!-- ===== Barra lateral: Salas ===== -->
+        <aside class="lateral">
+            <div class="lateral-topo">
+                <span class="lateral-titulo">Salas de trabalho</span>
+                <a class="mini-link" href="salas.php?nova=1" title="Criar nova sala">＋🏢 Nova</a>
+            </div>
+
+            <nav class="arvore-wrap">
+                <?php if ($minhasSalas): ?>
+                    <p class="salas-grupo-titulo">Minhas salas</p>
+                    <ul class="arvore">
+                        <?php foreach ($minhasSalas as $ms):
+                            $ativo = $salaAtual && (int) $salaAtual['id'] === (int) $ms['id'];
+                        ?>
+                            <li class="arvore-nota<?= $ativo ? ' ativo' : '' ?>">
+                                <a href="salas.php?sala=<?= (int) $ms['id'] ?>">
+                                    <span class="sala-dot" style="background: <?= e(cor_valida($ms['cor'])) ?>"></span>
+                                    <span><?= e($ms['nome']) ?></span>
+                                    <?php if ($ms['qtd_abertos'] > 0): ?><span class="qtd"><?= (int) $ms['qtd_abertos'] ?></span><?php endif; ?>
+                                </a>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+
+                <?php if ($salasConvidadas): ?>
+                    <p class="salas-grupo-titulo" style="margin-top: 14px">Convidado em</p>
+                    <ul class="arvore">
+                        <?php foreach ($salasConvidadas as $sc):
+                            $ativo = $salaAtual && (int) $salaAtual['id'] === (int) $sc['id'];
+                        ?>
+                            <li class="arvore-nota<?= $ativo ? ' ativo' : '' ?>">
+                                <a href="salas.php?sala=<?= (int) $sc['id'] ?>">
+                                    <span class="sala-dot" style="background: <?= e(cor_valida($sc['cor'])) ?>"></span>
+                                    <span><?= e($sc['nome']) ?></span>
+                                    <span class="qtd"><?= PERMISSOES_SALA[$sc['meu_papel']]['icone'] ?></span>
+                                </a>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+
+                <?php if (!$minhasSalas && !$salasConvidadas): ?>
+                    <p class="lateral-vazia">Você ainda não participa de nenhuma sala.<br>Crie a primeira ou aguarde um convite.</p>
+                <?php endif; ?>
+            </nav>
+
+            <div class="lateral-rodape">
+                <div class="cota-topo">
+                    <?= selo_cargo($cargo) ?>
+                    <span class="suave">Nível <?= $info['nivel'] ?></span>
+                </div>
+                <div class="cota-linha">
+                    <span>🏢 Minhas salas: <?= texto_limite(count($minhasSalas), $info['max_salas']) ?></span>
+                    <span>🤝 Convites: <?= count($salasConvidadas) ?></span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- ===== Área principal: Criar sala / Quadro / Membros ===== -->
+        <section class="editor-area">
+            <?php if ($erro): ?><p class="msg erro"><?= e($erro) ?></p><?php endif; ?>
+            <?php if ($sucesso): ?><p class="msg ok"><?= e($sucesso) ?></p><?php endif; ?>
+
+            <?php if ($criandoSala || !$salaAtual): ?>
+                <div class="notas-inicio">
+                    <form class="card" method="post" style="max-width: 640px">
+                        <h1>🏢 Criar nova sala de trabalho</h1>
+                        <p class="suave">Apenas usuários convidados por você poderão entrar nesta sala e ver o quadro compartilhado.</p>
+                        <?= csrf_campo() ?>
+                        <input type="hidden" name="acao" value="criar_sala">
+
+                        <label>Nome do projeto / sala
+                            <input type="text" name="nome" required maxlength="80" placeholder="Ex: Projeto GS Group, Equipe Front-end...">
+                        </label>
+                        <label>Descrição <small class="suave">(opcional)</small>
+                            <textarea name="descricao" rows="2" maxlength="240" placeholder="Objetivo da sala ou projeto..."></textarea>
+                        </label>
+                        <fieldset class="cores">
+                            <legend>Cor da sala</legend>
+                            <?php foreach ($coresSala as $i => $c): ?>
+                                <label class="cor-opcao">
+                                    <input type="radio" name="cor" value="<?= $c ?>" <?= $i === 0 ? 'checked' : '' ?>>
+                                    <span style="background: <?= $c ?>"></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </fieldset>
+                        <div class="acoes">
+                            <?php if ($minhasSalas || $salasConvidadas): ?>
+                                <a class="botao secundario" href="salas.php">Cancelar</a>
+                            <?php endif; ?>
+                            <button type="submit">🏢 Criar sala</button>
+                        </div>
+                    </form>
+                </div>
+
+            <?php else: ?>
+                <!-- Cabeçalho da Sala -->
+                <div class="sala-topo" style="border-top: 4px solid <?= e(cor_valida($salaAtual['cor'])) ?>">
+                    <div class="sala-topo-info">
+                        <div class="sala-titulo-linha">
+                            <h1><?= e($salaAtual['nome']) ?></h1>
+                            <?= selo_papel($meuPapel) ?>
+                        </div>
+                        <?php if ($salaAtual['descricao'] !== ''): ?>
+                            <p class="suave" style="font-size: .9rem"><?= e($salaAtual['descricao']) ?></p>
+                        <?php endif; ?>
+                    </div>
+
+                    <div class="sala-topo-acoes">
+                        <div class="membros-pilha" title="<?= count($membros) ?> participante(s)">
+                            <?php foreach (array_slice($membros, 0, 5) as $mb): ?>
+                                <?= avatar_html($mb) ?>
+                            <?php endforeach; ?>
+                            <?php if (count($membros) > 5): ?>
+                                <span class="avatar" style="background: var(--primaria)">+<?= count($membros) - 5 ?></span>
+                            <?php endif; ?>
+                        </div>
+
+                        <div class="auth-tabs">
+                            <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>" class="<?= $aba === 'quadro' ? 'ativo' : '' ?>">📋 Quadro</a>
+                            <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;aba=chat" class="<?= $aba === 'chat' ? 'ativo' : '' ?>">💬 Chat <span id="chat-badge" class="badge-alerta" hidden>0</span></a>
+                            <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;aba=membros" class="<?= $aba === 'membros' ? 'ativo' : '' ?>">👥 Membros (<?= count($membros) ?>)</a>
+                        </div>
+
+                        <?php if ($meuPapel === 'dono'): ?>
+                            <form method="post" onsubmit="return confirm('Excluir a sala &quot;<?= e($salaAtual['nome']) ?>&quot; e todos os lembretes dela?')">
+                                <?= csrf_campo() ?>
+                                <input type="hidden" name="acao" value="excluir_sala">
+                                <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                <button type="submit" class="botao secundario" style="padding: 7px 12px; font-size: .85rem" title="Excluir sala">🗑️</button>
+                            </form>
+                        <?php else: ?>
+                            <form method="post" onsubmit="return confirm('Sair desta sala? Você precisará de um novo convite para voltar.')">
+                                <?= csrf_campo() ?>
+                                <input type="hidden" name="acao" value="sair_sala">
+                                <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                <button type="submit" class="botao secundario" style="padding: 7px 12px; font-size: .85rem">🚪 Sair</button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
+                </div>
+
+                <div id="sync-banner" class="sync-banner" hidden>
+                    <span>🔄 Um colega atualizou o quadro desta sala.</span>
+                    <button type="button" onclick="location.reload()">Atualizar quadro</button>
+                </div>
+
+                <?php if ($aba === 'chat'): ?>
+                    <!-- ===== Aba: Chat em tempo real da sala ===== -->
+                    <div class="chat-wrap">
+                        <div class="chat-mensagens" id="chat-mensagens">
+                            <p class="suave" style="text-align: center; padding: 24px">Carregando mensagens...</p>
+                        </div>
+                        <form class="chat-form" id="chat-form">
+                            <input type="text" id="chat-input" maxlength="1000" required autocomplete="off" placeholder="Escreva uma mensagem para a equipe...">
+                            <button type="submit">Enviar ➤</button>
+                        </form>
+                    </div>
+
+                <?php elseif ($aba === 'membros'): ?>
+                    <!-- ===== Aba: Membros & Permissões ===== -->
+                    <div class="notas-inicio">
+                        <?php if ($meuNivel >= 4): ?>
+                            <form class="card" method="post">
+                                <h2>✉️ Convidar usuário para a sala</h2>
+                                <p class="suave" style="font-size: .9rem">Digite o <strong>nome de usuário</strong> ou <strong>e-mail</strong> de alguém cadastrado no GS Group e escolha a permissão.</p>
+                                <?= csrf_campo() ?>
+                                <input type="hidden" name="acao" value="convidar">
+                                <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+
+                                <div class="convite-linha">
+                                    <input type="text" name="alvo" required placeholder="Nome de usuário ou e-mail (ex: Maria ou maria@email.com)">
+                                    <select name="permissao">
+                                        <?php foreach ($atrib as $k => $v): ?>
+                                            <option value="<?= e($k) ?>" <?= $k === 'colaborador' ? 'selected' : '' ?>>
+                                                <?= $v['icone'] ?> <?= e($v['nome']) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <button type="submit">➕ Convidar</button>
+                                </div>
+                            </form>
+                        <?php endif; ?>
+
+                        <section class="card">
+                            <h2>👥 Participantes da sala (<?= count($membros) ?>)</h2>
+                            <div class="tabela-wrap">
+                                <table class="tabela">
+                                    <thead>
+                                        <tr><th>Usuário</th><th>E-mail</th><th>Permissão na sala</th><th></th></tr>
+                                    </thead>
+                                    <tbody>
+                                    <?php foreach ($membros as $mb):
+                                        $ehEu   = (int) $mb['id'] === $uid;
+                                        $pMb    = $mb['permissao'];
+                                        $gerenc = $meuNivel >= 4 && $pMb !== 'dono' && ($meuPapel === 'dono' || nivel_papel($pMb) < $meuNivel);
+                                    ?>
+                                        <tr>
+                                            <td class="usuario-cel">
+                                                <?= avatar_html($mb) ?>
+                                                <span><?= e($mb['nome']) ?> <?= $ehEu ? '<small class="suave">(você)</small>' : '' ?></span>
+                                            </td>
+                                            <td><?= e($mb['email']) ?></td>
+                                            <td>
+                                                <?php if ($gerenc): ?>
+                                                    <form method="post" class="cargo-inline">
+                                                        <?= csrf_campo() ?>
+                                                        <input type="hidden" name="acao" value="alterar_perm">
+                                                        <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                                        <input type="hidden" name="usuario_id" value="<?= (int) $mb['id'] ?>">
+                                                        <select name="permissao" class="select-cargo papel-<?= e($pMb) ?>" onchange="this.form.submit()">
+                                                            <?php foreach ($atrib as $k => $v): ?>
+                                                                <option value="<?= e($k) ?>" <?= $pMb === $k ? 'selected' : '' ?>>
+                                                                    <?= $v['icone'] ?> <?= e($v['nome']) ?>
+                                                                </option>
+                                                            <?php endforeach; ?>
+                                                        </select>
+                                                    </form>
+                                                <?php else: ?>
+                                                    <?= selo_papel($pMb) ?>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="acoes-cel">
+                                                <?php if ($gerenc): ?>
+                                                    <form method="post" onsubmit="return confirm('Remover <?= e($mb['nome']) ?> desta sala?')">
+                                                        <?= csrf_campo() ?>
+                                                        <input type="hidden" name="acao" value="remover_membro">
+                                                        <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                                        <input type="hidden" name="usuario_id" value="<?= (int) $mb['id'] ?>">
+                                                        <button type="submit" class="icone" title="Remover da sala">🗑️</button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <?php if ($convitesPendentes): ?>
+                                <div style="margin-top: 16px">
+                                    <h3 style="font-size: .95rem; margin-bottom: 10px">⏳ Convites aguardando resposta (<?= count($convitesPendentes) ?>)</h3>
+                                    <div class="tabela-wrap">
+                                        <table class="tabela">
+                                            <tbody>
+                                            <?php foreach ($convitesPendentes as $cp): ?>
+                                                <tr>
+                                                    <td class="usuario-cel">
+                                                        <?= avatar_html($cp) ?>
+                                                        <span><?= e($cp['nome']) ?></span>
+                                                    </td>
+                                                    <td><?= e($cp['email']) ?></td>
+                                                    <td><?= selo_papel($cp['permissao']) ?> <span class="status-pill hoje">⏳ Pendente</span></td>
+                                                    <td class="acoes-cel">
+                                                        <?php if ($meuNivel >= 4): ?>
+                                                            <form method="post" onsubmit="return confirm('Cancelar o convite para <?= e($cp['nome']) ?>?')">
+                                                                <?= csrf_campo() ?>
+                                                                <input type="hidden" name="acao" value="remover_membro">
+                                                                <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                                                <input type="hidden" name="usuario_id" value="<?= (int) $cp['id'] ?>">
+                                                                <button type="submit" class="icone" title="Cancelar convite">✕</button>
+                                                            </form>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            <?php endif; ?>
+
+                            <div class="hierarquia-grade" style="margin-top: 12px">
+                                <?php foreach (PERMISSOES_SALA as $k => $v): ?>
+                                    <div class="cargo-card">
+                                        <div class="cargo-card-topo">
+                                            <?= selo_papel($k) ?>
+                                            <span class="suave" style="font-size: .76rem">Nv. <?= $v['nivel'] ?></span>
+                                        </div>
+                                        <p class="cargo-desc"><?= e($v['desc']) ?></p>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </section>
+                    </div>
+
+                <?php else: ?>
+                    <!-- ===== Aba: Quadro Kanban de Lembretes Compartilhados ===== -->
+                    <div class="notas-inicio">
+                        <?php if ($meuNivel >= 2): ?>
+                            <details class="card quadro-form-box" <?= $editItem || (count($colunas['fazer']) + count($colunas['andamento']) + count($colunas['concluido']) === 0) ? 'open' : '' ?>>
+                                <summary class="quadro-form-summary">
+                                    <?= $editItem ? '✏️ Editando lembrete do quadro' : '➕ Adicionar lembrete compartilhado no quadro' ?>
+                                </summary>
+                                <form method="post" class="quadro-form">
+                                    <?= csrf_campo() ?>
+                                    <input type="hidden" name="acao" value="salvar_item">
+                                    <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                    <input type="hidden" name="item_id" value="<?= $editItem ? (int) $editItem['id'] : 0 ?>">
+
+                                    <div class="quadro-form-grid">
+                                        <label>Título
+                                            <input type="text" name="titulo" required maxlength="120" placeholder="Ex: Finalizar tela inicial até sexta" value="<?= e($editItem['titulo'] ?? '') ?>">
+                                        </label>
+                                        <label>Responsável <small class="suave">(opcional)</small>
+                                            <select name="responsavel_id">
+                                                <option value="">Qualquer membro</option>
+                                                <?php foreach ($membros as $mb): ?>
+                                                    <option value="<?= (int) $mb['id'] ?>" <?= ($editItem && (int) $editItem['responsavel_id'] === (int) $mb['id']) ? 'selected' : '' ?>>
+                                                        👤 <?= e($mb['nome']) ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </label>
+                                        <label>Prazo <small class="suave">(opcional)</small>
+                                            <input type="datetime-local" name="data_hora" value="<?= $editItem && $editItem['data_hora'] ? e(str_replace(' ', 'T', $editItem['data_hora'])) : '' ?>">
+                                        </label>
+                                        <label>Prioridade
+                                            <select name="prioridade">
+                                                <?php $pr = $editItem['prioridade'] ?? 'normal'; ?>
+                                                <option value="baixa"  <?= $pr === 'baixa'  ? 'selected' : '' ?>>⚪ Baixa</option>
+                                                <option value="normal" <?= $pr === 'normal' ? 'selected' : '' ?>>🔵 Normal</option>
+                                                <option value="alta"   <?= $pr === 'alta'   ? 'selected' : '' ?>>🔴 Alta</option>
+                                            </select>
+                                        </label>
+                                        <label>Coluna
+                                            <select name="status">
+                                                <?php $st = $editItem['status'] ?? 'fazer'; ?>
+                                                <option value="fazer"     <?= $st === 'fazer'     ? 'selected' : '' ?>>📌 A fazer</option>
+                                                <option value="andamento" <?= $st === 'andamento' ? 'selected' : '' ?>>⚡ Em andamento</option>
+                                                <option value="concluido" <?= $st === 'concluido' ? 'selected' : '' ?>>✅ Concluído</option>
+                                            </select>
+                                        </label>
+                                    </div>
+                                    <label>Detalhes <small class="suave">(opcional)</small>
+                                        <textarea name="descricao" rows="2" maxlength="500" placeholder="Contexto, links ou instruções para a equipe..."><?= e($editItem['descricao'] ?? '') ?></textarea>
+                                    </label>
+                                    <div class="acoes">
+                                        <?php if ($editItem): ?>
+                                            <a class="botao secundario" href="salas.php?sala=<?= (int) $salaAtual['id'] ?>">Cancelar</a>
+                                        <?php endif; ?>
+                                        <button type="submit"><?= $editItem ? '💾 Salvar alterações' : '➕ Publicar no quadro' ?></button>
+                                    </div>
+                                </form>
+                            </details>
+                        <?php else: ?>
+                            <p class="msg aviso">👀 Você está como <strong>Leitor</strong> nesta sala — pode acompanhar todo o quadro, mas apenas Colaboradores ou superiores podem criar/mover lembretes.</p>
+                        <?php endif; ?>
+
+                        <!-- 3 Colunas Kanban -->
+                        <div class="kanban">
+                            <?php
+                            $metaCols = [
+                                'fazer'     => ['titulo' => '📌 A fazer',      'prox' => 'andamento', 'ant' => ''],
+                                'andamento' => ['titulo' => '⚡ Em andamento', 'prox' => 'concluido', 'ant' => 'fazer'],
+                                'concluido' => ['titulo' => '✅ Concluído',    'prox' => '',          'ant' => 'andamento'],
+                            ];
+                            foreach ($metaCols as $colKey => $colInfo):
+                                $lista = $colunas[$colKey];
+                            ?>
+                                <div class="kanban-col">
+                                    <div class="kanban-col-topo">
+                                        <strong><?= $colInfo['titulo'] ?></strong>
+                                        <span class="qtd"><?= count($lista) ?></span>
+                                    </div>
+
+                                    <div class="kanban-cards">
+                                        <?php if (!$lista): ?>
+                                            <p class="kanban-vazio">Nenhum item aqui.</p>
+                                        <?php endif; ?>
+
+                                        <?php foreach ($lista as $c):
+                                            $atr = $colKey !== 'concluido' && $c['data_hora'] !== '' && $c['data_hora'] < $agora;
+                                            $podeEd = pode_editar_card($meuPapel, $c, $uid);
+                                            $podeEx = pode_excluir_card($meuPapel, $c, $uid);
+                                        ?>
+                                            <article class="k-card prio-<?= e($c['prioridade']) ?><?= $atr ? ' atrasado' : '' ?>">
+                                                <div class="k-card-topo">
+                                                    <span class="prio-pill"><?= $prioLabels[$c['prioridade']] ?? '🔵 Normal' ?></span>
+                                                    <?php if ($atr): ?><span class="status-pill atrasado">⚠️ Atrasado</span><?php endif; ?>
+                                                </div>
+
+                                                <h3><?= e($c['titulo']) ?></h3>
+
+                                                <?php if ($c['descricao'] !== ''): ?>
+                                                    <p class="k-desc"><?= nl2br(e($c['descricao'])) ?></p>
+                                                <?php endif; ?>
+
+                                                <div class="k-meta">
+                                                    <?php if ($c['data_hora'] !== ''): ?>
+                                                        <span>🕒 <?= date('d/m H:i', strtotime($c['data_hora'])) ?></span>
+                                                    <?php endif; ?>
+                                                    <?php if ($c['resp_nome']): ?>
+                                                        <span class="k-resp">👤 <?= e($c['resp_nome']) ?></span>
+                                                    <?php endif; ?>
+                                                </div>
+
+                                                <footer class="k-foot">
+                                                    <span class="suave" style="font-size: .75rem">por <?= e($c['autor_nome']) ?></span>
+                                                    <span class="k-acoes">
+                                                        <?php if ($podeEd && $colInfo['ant']): ?>
+                                                            <form method="post">
+                                                                <?= csrf_campo() ?>
+                                                                <input type="hidden" name="acao" value="mover_item">
+                                                                <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                                                <input type="hidden" name="item_id" value="<?= (int) $c['id'] ?>">
+                                                                <input type="hidden" name="status" value="<?= $colInfo['ant'] ?>">
+                                                                <button type="submit" class="mini" title="Mover para trás">◀</button>
+                                                            </form>
+                                                        <?php endif; ?>
+                                                        <?php if ($podeEd && $colInfo['prox']): ?>
+                                                            <form method="post">
+                                                                <?= csrf_campo() ?>
+                                                                <input type="hidden" name="acao" value="mover_item">
+                                                                <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                                                <input type="hidden" name="item_id" value="<?= (int) $c['id'] ?>">
+                                                                <input type="hidden" name="status" value="<?= $colInfo['prox'] ?>">
+                                                                <button type="submit" class="mini" title="Avançar">▶</button>
+                                                            </form>
+                                                        <?php endif; ?>
+                                                        <?php if ($podeEd): ?>
+                                                            <a class="mini-link" href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;editar_item=<?= (int) $c['id'] ?>" title="Editar">✏️</a>
+                                                        <?php endif; ?>
+                                                        <?php if ($podeEx): ?>
+                                                            <form method="post" onsubmit="return confirm('Remover este lembrete do quadro?')">
+                                                                <?= csrf_campo() ?>
+                                                                <input type="hidden" name="acao" value="excluir_item">
+                                                                <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                                                <input type="hidden" name="item_id" value="<?= (int) $c['id'] ?>">
+                                                                <button type="submit" class="mini" title="Excluir">🗑️</button>
+                                                            </form>
+                                                        <?php endif; ?>
+                                                    </span>
+                                                </footer>
+                                            </article>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
+            <?php endif; ?>
+        </section>
+    </main>
+
+    <?php if ($salaAtual): ?>
+    <script>
+    (function () {
+        var salaId    = <?= (int) $salaAtual['id'] ?>;
+        var aba       = <?= json_encode($aba) ?>;
+        var csrf      = <?= json_encode(csrf_token()) ?>;
+        var ultimoId  = 0;
+        var hashAtual = null;
+        var chatBox   = document.getElementById('chat-mensagens');
+        var chatForm  = document.getElementById('chat-form');
+        var chatInput = document.getElementById('chat-input');
+        var syncBan   = document.getElementById('sync-banner');
+        var chatBadge = document.getElementById('chat-badge');
+        var naoLidas  = 0;
+
+        function esc(s) {
+            var d = document.createElement('div');
+            d.textContent = s == null ? '' : s;
+            return d.innerHTML;
+        }
+
+        function renderMsg(m) {
+            if (m.tipo === 'evento') {
+                return '<div class="chat-evento">⚡ <strong>' + esc(m.nome) + '</strong> ' + esc(m.mensagem) + ' <span>' + esc(m.hora) + '</span></div>';
+            }
+            var av = m.foto
+                ? '<span class="avatar tem-foto" style="background:' + esc(m.cor) + '"><img src="' + esc(m.foto) + '" alt=""></span>'
+                : '<span class="avatar" style="background:' + esc(m.cor) + '">' + esc(m.inicial) + '</span>';
+            return '<div class="chat-item' + (m.minha ? ' minha' : '') + '">'
+                 + av
+                 + '<div class="chat-bolha">'
+                 +   '<div class="chat-meta"><strong>' + esc(m.nome) + '</strong><span>' + esc(m.hora) + '</span></div>'
+                 +   '<p>' + esc(m.mensagem).replace(/\n/g, '<br>') + '</p>'
+                 + '</div></div>';
+        }
+
+        function sincronizar() {
+            fetch('/api_sala.php?sala=' + salaId + '&apos=' + ultimoId, { credentials: 'same-origin' })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (d) {
+                    if (!d) return;
+                    if (hashAtual === null) {
+                        hashAtual = d.quadro_hash;
+                    } else if (d.quadro_hash && d.quadro_hash !== hashAtual && aba === 'quadro' && syncBan) {
+                        syncBan.hidden = false;
+                    }
+
+                    if (chatBox) {
+                        if (ultimoId === 0) {
+                            chatBox.innerHTML = d.mensagens.length
+                                ? d.mensagens.map(renderMsg).join('')
+                                : '<p class="suave" id="chat-vazio" style="text-align:center;padding:32px">Nenhuma mensagem ainda. Dê um oi para a equipe! 👋</p>';
+                            chatBox.scrollTop = chatBox.scrollHeight;
+                        } else if (d.mensagens.length) {
+                            var v = document.getElementById('chat-vazio');
+                            if (v) v.remove();
+                            d.mensagens.forEach(function (m) {
+                                chatBox.insertAdjacentHTML('beforeend', renderMsg(m));
+                            });
+                            chatBox.scrollTop = chatBox.scrollHeight;
+                        }
+                    } else if (ultimoId > 0 && d.mensagens.length && chatBadge) {
+                        var novas = d.mensagens.filter(function (m) { return !m.minha && m.tipo === 'chat'; }).length;
+                        if (novas > 0) {
+                            naoLidas += novas;
+                            chatBadge.textContent = naoLidas;
+                            chatBadge.hidden = false;
+                        }
+                    }
+
+                    if (d.ultimo_id > ultimoId) ultimoId = d.ultimo_id;
+                })
+                .catch(function () {});
+        }
+
+        if (chatForm) {
+            chatForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var txt = chatInput.value.trim();
+                if (!txt) return;
+                chatInput.value = '';
+                var body = new URLSearchParams();
+                body.set('csrf', csrf);
+                body.set('sala_id', salaId);
+                body.set('mensagem', txt);
+                fetch('/api_sala.php', { method: 'POST', credentials: 'same-origin', body: body })
+                    .then(function () { sincronizar(); });
+            });
+        }
+
+        sincronizar();
+        setInterval(sincronizar, 3000);
+    })();
+    </script>
+    <?php endif; ?>
+</body>
+</html>

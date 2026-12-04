@@ -1,0 +1,15 @@
+{
+  "name": "gs-group-desktop",
+  "version": "1.2.0",
+  "releaseNotes": "Botão de atualização automática no topo do app, compartilhamento de anotações, amigos online, feed de perfil e exportação em PDF.",
+  "description": "GS Group — Aplicativo Desktop nativo para Windows",
+  "main": "main.js",
+  "scripts": {
+    "build:win": "node gerar_icone.js && node build.js",
+    "build:offline": "python3 build_offline.py"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "electron": "^35.1.5"
+  }
+}

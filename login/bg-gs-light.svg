@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+  <g fill="none" stroke="#4f46e5" stroke-opacity="0.055" stroke-width="1">
+    <path d="M0 160 H320 M160 0 V320" stroke-dasharray="2 10"/>
+    <circle cx="80" cy="80" r="34"/>
+    <circle cx="240" cy="240" r="34"/>
+  </g>
+  <g fill="#4f46e5" fill-opacity="0.055" font-family="system-ui, -apple-system, sans-serif" font-weight="800" text-anchor="middle">
+    <text x="80" y="90" font-size="28" letter-spacing="-1.5" transform="rotate(-14 80 80)">GS</text>
+    <text x="240" y="250" font-size="28" letter-spacing="-1.5" transform="rotate(-14 240 240)">GS</text>
+  </g>
+  <g fill="#0891b2" fill-opacity="0.045" font-family="system-ui, -apple-system, sans-serif" font-weight="700" text-anchor="middle">
+    <text x="240" y="86" font-size="14" letter-spacing="2">✦</text>
+    <text x="80" y="246" font-size="14" letter-spacing="2">✦</text>
+  </g>
+</svg>
