@@ -91,9 +91,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $cor  = cor_valida($_POST['cor'] ?? '#4f46e5');
         if ($nome === '') voltar_sala(0, 'Informe um nome para a sala.', true);
 
-        $pdo->prepare('INSERT INTO salas (dono_id, nome, descricao, cor) VALUES (?, ?, ?, ?)')
-            ->execute([$uid, mb_substr($nome, 0, 80), mb_substr($desc, 0, 240), $cor]);
-        voltar_sala((int) $pdo->lastInsertId(), "Sala \"$nome\" criada!");
+        $stmtSala = $pdo->prepare('INSERT INTO salas (dono_id, nome, descricao, cor) VALUES (?, ?, ?, ?) RETURNING id');
+        $stmtSala->execute([$uid, mb_substr($nome, 0, 80), mb_substr($desc, 0, 240), $cor]);
+        voltar_sala((int) $stmtSala->fetchColumn(), "Sala \"$nome\" criada!");
     }
 
     $sala = buscar_sala($salaId);
@@ -125,7 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $perm    = $_POST['permissao'] ?? 'colaborador';
             if (!isset($atrib[$perm])) voltar_sala($salaId, 'Você não pode atribuir esta permissão.', true, 'membros');
 
-            $s = $pdo->prepare('SELECT id, nome FROM usuarios WHERE email = ? COLLATE NOCASE OR nome = ? COLLATE NOCASE LIMIT 1');
+            $s = $pdo->prepare('SELECT id, nome FROM usuarios WHERE LOWER(email) = LOWER(?) OR LOWER(nome) = LOWER(?) LIMIT 1');
             $s->execute([$alvoTxt, $alvoTxt]);
             $conv = $s->fetch();
             if (!$conv) voltar_sala($salaId, "Usuário \"$alvoTxt\" não encontrado.", true, 'membros');
@@ -243,7 +243,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $s = $pdo->prepare("SELECT s.*, 'dono' AS meu_papel,
                     (SELECT COUNT(*) FROM sala_membros m WHERE m.sala_id = s.id AND m.status = 'aceito') + 1 AS qtd_membros,
                     (SELECT COUNT(*) FROM sala_quadro q WHERE q.sala_id = s.id AND q.status <> 'concluido') AS qtd_abertos
-                    FROM salas s WHERE s.dono_id = ? ORDER BY s.nome COLLATE NOCASE");
+                    FROM salas s WHERE s.dono_id = ? ORDER BY LOWER(s.nome), s.nome");
 $s->execute([$uid]);
 $minhasSalas = $s->fetchAll();
 
@@ -253,7 +253,7 @@ $s = $pdo->prepare("SELECT s.*, m.permissao AS meu_papel, d.nome AS dono_nome,
                     FROM salas s
                     JOIN sala_membros m ON m.sala_id = s.id AND m.usuario_id = ? AND m.status = 'aceito'
                     JOIN usuarios d ON d.id = s.dono_id
-                    ORDER BY s.nome COLLATE NOCASE");
+                    ORDER BY LOWER(s.nome), s.nome");
 $s->execute([$uid]);
 $salasConvidadas = $s->fetchAll();
 
@@ -280,11 +280,29 @@ if (isset($_GET['sala'])) {
 
 $membros = [];
 $convitesPendentes = [];
+$visualizacoesSala = [];
 $colunas = ['fazer' => [], 'andamento' => [], 'concluido' => []];
 $editItem = null;
 
 if ($salaAtual) {
     $sid = (int) $salaAtual['id'];
+
+    // Registra visualização da sala pelo usuário atual
+    $pdo->prepare("INSERT INTO sala_visualizacoes (sala_id, usuario_id, visualizacoes, primeira_vez, ultimo_acesso)
+                   VALUES (?, ?, 1, " . PG_NOW_UTC . ", " . PG_NOW_UTC . ")
+                   ON CONFLICT (sala_id, usuario_id) DO UPDATE SET
+                       visualizacoes = sala_visualizacoes.visualizacoes + 1,
+                       ultimo_acesso = EXCLUDED.ultimo_acesso")
+        ->execute([$sid, $uid]);
+
+    $sVis = $pdo->prepare("SELECT v.usuario_id, v.visualizacoes, v.primeira_vez, v.ultimo_acesso,
+                                  u.nome, u.cor, u.foto, u.ultimo_acesso AS user_ultimo_acesso, u.status_online
+                           FROM sala_visualizacoes v
+                           JOIN usuarios u ON u.id = v.usuario_id
+                           WHERE v.sala_id = ?
+                           ORDER BY v.ultimo_acesso DESC");
+    $sVis->execute([$sid]);
+    $visualizacoesSala = $sVis->fetchAll();
 
     // Dono + membros aceitos
     $s = $pdo->prepare("SELECT u.id, u.nome, u.email, u.cor, u.foto, 'dono' AS permissao FROM usuarios u WHERE u.id = ?");
@@ -293,7 +311,7 @@ if ($salaAtual) {
 
     $s = $pdo->prepare("SELECT u.id, u.nome, u.email, u.cor, u.foto, m.permissao, m.status
                         FROM sala_membros m JOIN usuarios u ON u.id = m.usuario_id
-                        WHERE m.sala_id = ? ORDER BY u.nome COLLATE NOCASE");
+                        WHERE m.sala_id = ? ORDER BY LOWER(u.nome), u.nome");
     $s->execute([$sid]);
     foreach ($s->fetchAll() as $m) {
         if (($m['status'] ?? 'aceito') === 'pendente') $convitesPendentes[] = $m;
@@ -450,6 +468,10 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                     </div>
 
                     <div class="sala-topo-acoes">
+                        <button type="button" class="btn-vistos" id="btn-vistos-sala" title="Ver quem visualizou esta sala">
+                            👁️ <span><?= count($visualizacoesSala) ?></span>
+                        </button>
+
                         <div class="membros-pilha" title="<?= count($membros) ?> participante(s)">
                             <?php foreach (array_slice($membros, 0, 5) as $mb): ?>
                                 <?= avatar_html($mb) ?>
@@ -788,6 +810,17 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
     </main>
 
     <?php if ($salaAtual): ?>
+    <!-- Modal de visualizações (mensagens do chat e acessos à sala) -->
+    <div id="vistos-sala-overlay" class="modal-overlay" hidden>
+        <div class="modal-box" style="max-width: 460px" role="dialog" aria-modal="true" aria-labelledby="vistos-sala-titulo">
+            <div class="modal-topo">
+                <h2 id="vistos-sala-titulo">👁️ Quem visualizou</h2>
+                <button type="button" class="mini" id="btn-fechar-vistos-sala" title="Fechar">✕</button>
+            </div>
+            <div class="modal-corpo" id="vistos-sala-corpo"></div>
+        </div>
+    </div>
+
     <script>
     (function () {
         var salaId    = <?= (int) $salaAtual['id'] ?>;
@@ -795,6 +828,7 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
         var csrf      = <?= json_encode(csrf_token()) ?>;
         var ultimoId  = 0;
         var hashAtual = null;
+        var leiturasAtuais = [];
         var chatBox   = document.getElementById('chat-mensagens');
         var chatForm  = document.getElementById('chat-form');
         var chatInput = document.getElementById('chat-input');
@@ -802,10 +836,124 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
         var chatBadge = document.getElementById('chat-badge');
         var naoLidas  = 0;
 
+        var vistosOverlay = document.getElementById('vistos-sala-overlay');
+        var vistosTitulo  = document.getElementById('vistos-sala-titulo');
+        var vistosCorpo   = document.getElementById('vistos-sala-corpo');
+        var btnFecharVis  = document.getElementById('btn-fechar-vistos-sala');
+        var btnVistosSala = document.getElementById('btn-vistos-sala');
+
+        var visualizacoesSala = <?= json_encode(array_map(function ($v) {
+            return [
+                'usuario_id'    => (int) $v['usuario_id'],
+                'nome'          => $v['nome'],
+                'inicial'       => inicial($v['nome']),
+                'cor'           => cor_valida($v['cor']),
+                'foto'          => arquivo_upload_existe($v['foto'] ?? '') ? $v['foto'] : '',
+                'visualizacoes' => (int) $v['visualizacoes'],
+                'ultimo_acesso' => data_br($v['ultimo_acesso']),
+            ];
+        }, $visualizacoesSala), JSON_UNESCAPED_UNICODE) ?>;
+
         function esc(s) {
             var d = document.createElement('div');
             d.textContent = s == null ? '' : s;
             return d.innerHTML;
+        }
+
+        function avatarHtml(u, cls) {
+            var c = cls ? ('avatar ' + cls) : 'avatar';
+            if (u.foto) {
+                return '<span class="' + c + ' tem-foto" style="background:' + esc(u.cor) + '"><img src="' + esc(u.foto) + '" alt="' + esc(u.nome) + '"></span>';
+            }
+            return '<span class="' + c + '" style="background:' + esc(u.cor) + '">' + esc(u.inicial) + '</span>';
+        }
+
+        function abrirModalVistos(titulo, lista, modo) {
+            if (!vistosOverlay || !vistosCorpo) return;
+            if (vistosTitulo) vistosTitulo.textContent = titulo;
+            if (!lista || !lista.length) {
+                vistosCorpo.innerHTML = '<p class="suave" style="text-align:center;padding:18px 0">Nenhuma visualização registrada ainda.</p>';
+            } else {
+                vistosCorpo.innerHTML = '<div class="vistos-lista">' + lista.map(function (u) {
+                    var detalhe = modo === 'chat'
+                        ? (u.visto_em ? '✓✓ Visto em ' + esc(u.visto_em) : '✓✓ Visualizou')
+                        : (u.visualizacoes + (u.visualizacoes === 1 ? ' acesso' : ' acessos') + ' · último em ' + esc(u.ultimo_acesso));
+                    return '<div class="visto-item">'
+                         +   '<div class="amigo-esq">'
+                         +     avatarHtml(u, 'mini-av')
+                         +     '<div class="amigo-dados">'
+                         +       '<strong>' + esc(u.nome) + '</strong>'
+                         +       '<span class="visto-meta">' + detalhe + '</span>'
+                         +     '</div>'
+                         +   '</div>'
+                         + '</div>';
+                }).join('') + '</div>';
+            }
+            vistosOverlay.hidden = false;
+        }
+
+        if (btnFecharVis) btnFecharVis.addEventListener('click', function () { vistosOverlay.hidden = true; });
+        if (vistosOverlay) {
+            vistosOverlay.addEventListener('click', function (e) {
+                if (e.target === vistosOverlay) vistosOverlay.hidden = true;
+            });
+        }
+        if (btnVistosSala) {
+            btnVistosSala.addEventListener('click', function () {
+                abrirModalVistos('👁️ Quem visualizou a sala (' + visualizacoesSala.length + ')', visualizacoesSala, 'sala');
+            });
+        }
+
+        function atualizarVistosChat(leituras) {
+            if (!chatBox) return;
+            leiturasAtuais = leituras || [];
+            chatBox.querySelectorAll('.chat-item[data-msg-id]').forEach(function (el) {
+                var msgId   = parseInt(el.dataset.msgId, 10) || 0;
+                var autorId = parseInt(el.dataset.autorId, 10) || 0;
+                var minha   = el.classList.contains('minha');
+                var slot    = el.querySelector('.chat-vistos');
+                if (!slot) return;
+
+                var quemViu = leiturasAtuais.filter(function (l) {
+                    return l.usuario_id !== autorId && l.ultimo_id >= msgId;
+                });
+
+                if (quemViu.length === 0) {
+                    slot.innerHTML = minha
+                        ? '<span class="chat-check enviado" title="Enviada">✓</span>'
+                        : '';
+                    return;
+                }
+
+                var avs = quemViu.slice(0, 3).map(function (u) {
+                    return u.foto
+                        ? '<span class="visto-av-mini tem-foto" style="background:' + esc(u.cor) + '" title="' + esc(u.nome) + '"><img src="' + esc(u.foto) + '" alt=""></span>'
+                        : '<span class="visto-av-mini" style="background:' + esc(u.cor) + '" title="' + esc(u.nome) + '">' + esc(u.inicial) + '</span>';
+                }).join('');
+
+                var rotulo = quemViu.length === 1
+                    ? 'Visto por ' + quemViu[0].nome
+                    : 'Visto por ' + quemViu.length;
+
+                slot.innerHTML = '<button type="button" class="chat-visto-btn" data-msg-id="' + msgId + '" data-autor-id="' + autorId + '" title="Clique para ver quem visualizou">'
+                               + '<span class="chat-check lido">✓✓</span>'
+                               + '<span class="visto-avatares">' + avs + '</span>'
+                               + '<span>' + esc(rotulo) + '</span>'
+                               + '</button>';
+            });
+        }
+
+        if (chatBox) {
+            chatBox.addEventListener('click', function (e) {
+                var btn = e.target.closest('.chat-visto-btn');
+                if (!btn) return;
+                var msgId   = parseInt(btn.dataset.msgId, 10) || 0;
+                var autorId = parseInt(btn.dataset.autorId, 10) || 0;
+                var quemViu = leiturasAtuais.filter(function (l) {
+                    return l.usuario_id !== autorId && l.ultimo_id >= msgId;
+                });
+                abrirModalVistos('✓✓ Visto por (' + quemViu.length + ')', quemViu, 'chat');
+            });
         }
 
         function renderMsg(m) {
@@ -815,16 +963,18 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
             var av = m.foto
                 ? '<span class="avatar tem-foto" style="background:' + esc(m.cor) + '"><img src="' + esc(m.foto) + '" alt=""></span>'
                 : '<span class="avatar" style="background:' + esc(m.cor) + '">' + esc(m.inicial) + '</span>';
-            return '<div class="chat-item' + (m.minha ? ' minha' : '') + '">'
+            return '<div class="chat-item' + (m.minha ? ' minha' : '') + '" data-msg-id="' + m.id + '" data-autor-id="' + m.autor_id + '">'
                  + av
                  + '<div class="chat-bolha">'
                  +   '<div class="chat-meta"><strong>' + esc(m.nome) + '</strong><span>' + esc(m.hora) + '</span></div>'
                  +   '<p>' + esc(m.mensagem).replace(/\n/g, '<br>') + '</p>'
+                 +   '<div class="chat-vistos"></div>'
                  + '</div></div>';
         }
 
         function sincronizar() {
-            fetch('/api_sala.php?sala=' + salaId + '&apos=' + ultimoId, { credentials: 'same-origin' })
+            var lerParam = (aba === 'chat') ? '1' : '0';
+            fetch('/api_sala.php?sala=' + salaId + '&apos=' + ultimoId + '&ler=' + lerParam, { credentials: 'same-origin' })
                 .then(function (r) { return r.ok ? r.json() : null; })
                 .then(function (d) {
                     if (!d) return;
@@ -848,6 +998,7 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                             });
                             chatBox.scrollTop = chatBox.scrollHeight;
                         }
+                        if (d.leituras) atualizarVistosChat(d.leituras);
                     } else if (ultimoId > 0 && d.mensagens.length && chatBadge) {
                         var novas = d.mensagens.filter(function (m) { return !m.minha && m.tipo === 'chat'; }).length;
                         if (novas > 0) {

@@ -6,6 +6,7 @@
   "main": "main.js",
   "scripts": {
     "build:win": "node gerar_icone.js && node build.js",
+    "build:exe": "powershell -ExecutionPolicy Bypass -File build_installer.ps1",
     "build:offline": "python3 build_offline.py"
   },
   "devDependencies": {

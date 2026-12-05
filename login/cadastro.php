@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($senha !== $conf) {
         $erro = 'As senhas não conferem.';
     } else {
-        $stmt = $pdo->prepare('SELECT email, nome FROM usuarios WHERE (email = ? COLLATE NOCASE OR nome = ? COLLATE NOCASE) AND email <> ?');
+        $stmt = $pdo->prepare('SELECT email, nome FROM usuarios WHERE (LOWER(email) = LOWER(?) OR LOWER(nome) = LOWER(?)) AND email <> ?');
         $stmt->execute([$email, $nome, GS_TEMP_EMAIL]);
         $existente = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($existente) {

@@ -7,7 +7,12 @@ const fs = require('fs');
 const path = require('path');
 
 const PORTA_LOCAL_PADRAO = 8000;
+const NOME_APP           = 'GS Group';
+const APP_ID             = 'GS Group';
 const ICONE              = path.join(__dirname, 'icon.png');
+const PASTA_INSTALACAO   = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'Programs', NOME_APP);
+const CHAVE_REGISTRO     = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\GSGroup';
+const desinstalando      = process.argv.includes('--desinstalar');
 
 let janela = null;
 let janelaConfig = null;
@@ -42,12 +47,173 @@ function emitirUpdate(parcial = {}) {
 }
 
 // Garante apenas uma instância aberta do GS Group
-if (!app.requestSingleInstanceLock()) {
+if (!desinstalando && !app.requestSingleInstanceLock()) {
     app.quit();
     process.exit(0);
 }
 
-app.setAppUserModelId('GS Group');
+app.setAppUserModelId(APP_ID);
+
+// ===== Instalação / Desinstalação nativa no Windows =====
+
+function mesmoCaminho(a, b) {
+    return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+}
+
+function executarCmd(cmd, args) {
+    return new Promise((resolve) => {
+        const p = spawn(cmd, args, { windowsHide: true, stdio: 'ignore' });
+        p.on('error', () => resolve(false));
+        p.on('exit', (code) => resolve(code === 0));
+    });
+}
+
+function caminhosAtalhos() {
+    return [
+        path.join(app.getPath('desktop'), `${NOME_APP}.lnk`),
+        path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${NOME_APP}.lnk`),
+    ];
+}
+
+function criarAtalhos(exe) {
+    const iconeIco = path.join(path.dirname(exe), 'resources', 'app', 'icon.ico');
+    const icone = fs.existsSync(iconeIco) ? iconeIco : exe;
+    for (const lnk of caminhosAtalhos()) {
+        try {
+            fs.mkdirSync(path.dirname(lnk), { recursive: true });
+            shell.writeShortcutLink(lnk, 'create', {
+                target: exe,
+                cwd: path.dirname(exe),
+                description: 'GS Group — Anotações, lembretes, salas e amigos',
+                icon: icone,
+                iconIndex: 0,
+                appUserModelId: APP_ID,
+            });
+        } catch (_) {}
+    }
+}
+
+async function registrarDesinstalador(exe) {
+    const iconeIco = path.join(path.dirname(exe), 'resources', 'app', 'icon.ico');
+    const valores = [
+        ['DisplayName', 'REG_SZ', NOME_APP],
+        ['DisplayVersion', 'REG_SZ', app.getVersion()],
+        ['Publisher', 'REG_SZ', 'GS Group'],
+        ['DisplayIcon', 'REG_SZ', fs.existsSync(iconeIco) ? iconeIco : exe],
+        ['InstallLocation', 'REG_SZ', path.dirname(exe)],
+        ['UninstallString', 'REG_SZ', `"${exe}" --desinstalar`],
+        ['NoModify', 'REG_DWORD', '1'],
+        ['NoRepair', 'REG_DWORD', '1'],
+    ];
+    for (const [nome, tipo, valor] of valores) {
+        await executarCmd('reg', ['add', CHAVE_REGISTRO, '/v', nome, '/t', tipo, '/d', valor, '/f']);
+    }
+}
+
+async function oferecerInstalacao() {
+    if (!app.isPackaged || process.platform !== 'win32') return false;
+    const exeAtual = process.execPath;
+    const pastaAtual = path.dirname(exeAtual);
+    if (mesmoCaminho(pastaAtual, PASTA_INSTALACAO)) return false;
+
+    const prefsPath = path.join(app.getPath('userData'), 'instalacao.json');
+    try {
+        const prefs = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
+        if (prefs.portatil) return false;
+    } catch (_) {}
+
+    const jaInstalado = fs.existsSync(path.join(PASTA_INSTALACAO, path.basename(exeAtual)));
+    const resp = await dialog.showMessageBox({
+        type: 'question',
+        title: `Instalar ${NOME_APP}`,
+        message: jaInstalado
+            ? `Atualizar o ${NOME_APP} instalado para a v${app.getVersion()}?`
+            : `Instalar o ${NOME_APP} neste computador?`,
+        detail: 'O aplicativo será instalado em sua pasta de usuário, com atalhos na Área de Trabalho e no Menu Iniciar, além de aparecer em "Aplicativos instalados" do Windows.\n\nNão precisa de permissão de administrador.',
+        buttons: [jaInstalado ? 'Atualizar instalação' : 'Instalar (recomendado)', 'Usar sem instalar (portátil)', 'Cancelar'],
+        defaultId: 0,
+        cancelId: 2,
+        noLink: true,
+    });
+
+    if (resp.response === 2) {
+        app.exit(0);
+        return true;
+    }
+    if (resp.response === 1) {
+        fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
+        fs.writeFileSync(prefsPath, JSON.stringify({ portatil: true }, null, 2));
+        return false;
+    }
+
+    try {
+        fs.mkdirSync(PASTA_INSTALACAO, { recursive: true });
+        fs.rmSync(path.join(PASTA_INSTALACAO, 'resources'), { recursive: true, force: true });
+        await fs.promises.cp(pastaAtual, PASTA_INSTALACAO, { recursive: true, force: true });
+
+        const exeInstalado = path.join(PASTA_INSTALACAO, path.basename(exeAtual));
+        criarAtalhos(exeInstalado);
+        await registrarDesinstalador(exeInstalado);
+        fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
+        fs.writeFileSync(prefsPath, JSON.stringify({ portatil: false }, null, 2));
+
+        await dialog.showMessageBox({
+            type: 'info',
+            title: NOME_APP,
+            message: 'Instalação concluída!',
+            detail: 'Atalhos criados na Área de Trabalho e no Menu Iniciar.\nO GS Group será aberto agora.',
+            buttons: ['Abrir agora'],
+        });
+
+        app.releaseSingleInstanceLock();
+        spawn(exeInstalado, [], { detached: true, stdio: 'ignore', cwd: PASTA_INSTALACAO }).unref();
+        app.exit(0);
+        return true;
+    } catch (err) {
+        dialog.showErrorBox(
+            NOME_APP,
+            'Não foi possível instalar: ' + err.message +
+            '\n\nSe o GS Group já estiver aberto (ícone perto do relógio), clique em "Sair do GS Group" nele e tente novamente.'
+        );
+        return false;
+    }
+}
+
+async function desinstalar() {
+    const resp = await dialog.showMessageBox({
+        type: 'warning',
+        title: `Desinstalar ${NOME_APP}`,
+        message: `Deseja remover o ${NOME_APP} deste computador?`,
+        detail: 'Os atalhos e os arquivos do programa serão removidos.',
+        checkboxLabel: 'Apagar também as configurações salvas (servidor configurado)',
+        checkboxChecked: false,
+        buttons: ['Desinstalar', 'Cancelar'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+    });
+    if (resp.response !== 0) return app.exit(0);
+
+    encerrarServidor();
+    for (const lnk of caminhosAtalhos()) fs.rmSync(lnk, { force: true });
+    await executarCmd('reg', ['delete', CHAVE_REGISTRO, '/f']);
+
+    const alvos = [`"${PASTA_INSTALACAO}"`];
+    if (resp.checkboxChecked) alvos.push(`"${app.getPath('userData')}"`);
+    const comando = `ping 127.0.0.1 -n 3 > nul & ${alvos.map((a) => `rmdir /s /q ${a}`).join(' & ')}`;
+    spawn('cmd.exe', ['/c', comando], {
+        detached: true, stdio: 'ignore', windowsHide: true, cwd: process.env.TEMP || 'C:\\',
+    }).unref();
+
+    await dialog.showMessageBox({
+        type: 'info',
+        title: NOME_APP,
+        message: `${NOME_APP} desinstalado.`,
+        detail: 'Programa removido deste computador.',
+        buttons: ['OK'],
+    });
+    app.exit(0);
+}
 
 // ===== Configuração do servidor (Localhost ou Servidor Dedicado) =====
 
@@ -594,7 +760,12 @@ async function criarJanela() {
 
 app.on('second-instance', () => abrirRota());
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+    if (desinstalando) {
+        await desinstalar();
+        return;
+    }
+    if (await oferecerInstalacao()) return;
     criarBandeja();
     criarJanela();
 });

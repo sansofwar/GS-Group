@@ -67,6 +67,15 @@ with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
     console.log('Build concluido em: ' + outDir);
     console.log('Executavel: ' + exeDest);
     console.log('Pacote ZIP: ' + zipOut);
+
+    // No Windows, gera automaticamente o instalador .exe (GS-Group-Setup-x64.exe)
+    if (process.platform === 'win32') {
+        const psScript = path.join(__dirname, 'build_installer.ps1');
+        if (fs.existsSync(psScript)) {
+            console.log('Gerando instalador Windows (.exe)...');
+            execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psScript], { stdio: 'inherit' });
+        }
+    }
 })().catch((err) => {
     console.error(err);
     process.exit(1);

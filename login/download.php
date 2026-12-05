@@ -11,9 +11,11 @@ if (isset($_SESSION['usuario_id'])) {
 $pagina = 'download';
 
 // ===== Versão Convencional (Online / Rede) =====
+$exePath    = realpath(__DIR__ . '/../desktop/dist/GS-Group-Setup-x64.exe');
 $zipPath    = realpath(__DIR__ . '/../desktop/dist/GS-Group-Windows-x64.zip');
 $pkgPath    = realpath(__DIR__ . '/../desktop/package.json');
-$disponivel = $zipPath && is_file($zipPath);
+$temExe     = $exePath && is_file($exePath);
+$disponivel = $temExe || ($zipPath && is_file($zipPath));
 $versao     = '1.0.0';
 if ($pkgPath && is_file($pkgPath)) {
     $pkg = json_decode(file_get_contents($pkgPath), true);
@@ -32,23 +34,41 @@ if ($pkgOfflinePath && is_file($pkgOfflinePath)) {
 
 // Download em streaming (não trava sessão nem estoura memória)
 if (isset($_GET['baixar'])) {
-    $ehOffline = ($_GET['baixar'] === 'offline');
-    $arquivo   = $ehOffline ? $zipOfflinePath : $zipPath;
-    $ok        = $ehOffline ? $disponivelOffline : $disponivel;
-    $nomeArq   = $ehOffline ? 'GS-Group-Offline-Windows-x64.zip' : 'GS-Group-Windows-x64.zip';
+    $tipoBaixar = $_GET['baixar'];
+    $ehOffline  = ($tipoBaixar === 'offline');
+    $ehExe      = ($tipoBaixar === 'exe');
+
+    if ($ehOffline) {
+        $arquivo = $zipOfflinePath;
+        $ok      = $disponivelOffline;
+        $nomeArq = 'GS-Group-Offline-Windows-x64.zip';
+        $mime    = 'application/zip';
+    } elseif ($ehExe) {
+        $arquivo = $exePath;
+        $ok      = $temExe;
+        $nomeArq = 'GS-Group-Setup-x64.exe';
+        $mime    = 'application/octet-stream';
+    } else {
+        $arquivo = $zipPath;
+        $ok      = $zipPath && is_file($zipPath);
+        $nomeArq = 'GS-Group-Windows-x64.zip';
+        $mime    = 'application/zip';
+    }
 
     if (!$ok) {
         http_response_code(404);
         exit($ehOffline
             ? 'Pacote Offline não encontrado. Execute "python3 build_offline.py" na pasta desktop.'
-            : 'Pacote não encontrado. Execute "npm run build:win" na pasta desktop.');
+            : ($ehExe
+                ? 'Instalador .exe não encontrado. Execute "powershell -ExecutionPolicy Bypass -File build_installer.ps1" na pasta desktop.'
+                : 'Pacote não encontrado. Execute "npm run build:win" na pasta desktop.'));
     }
     session_write_close();
     set_time_limit(0);
     while (ob_get_level()) ob_end_clean();
 
     $tamanho = filesize($arquivo);
-    header('Content-Type: application/zip');
+    header('Content-Type: ' . $mime);
     header('Content-Disposition: attachment; filename="' . $nomeArq . '"');
     header('Content-Length: ' . $tamanho);
     header('Cache-Control: no-cache');
@@ -62,8 +82,9 @@ if (isset($_GET['baixar'])) {
     exit;
 }
 
-$tamanhoMb        = $disponivel ? number_format(filesize($zipPath) / 1048576, 1, ',', '.') . ' MB' : '—';
-$dataBuild        = $disponivel ? date('d/m/Y \à\s H:i', filemtime($zipPath)) : '—';
+$arquivoConv      = $temExe ? $exePath : $zipPath;
+$tamanhoMb        = $disponivel ? number_format(filesize($arquivoConv) / 1048576, 1, ',', '.') . ' MB' : '—';
+$dataBuild        = $disponivel ? date('d/m/Y \à\s H:i', filemtime($arquivoConv)) : '—';
 $tamanhoOfflineMb = $disponivelOffline ? number_format(filesize($zipOfflinePath) / 1048576, 1, ',', '.') . ' MB' : '—';
 $dataBuildOffline = $disponivelOffline ? date('d/m/Y \à\s H:i', filemtime($zipOfflinePath)) : '—';
 ?>
@@ -125,9 +146,15 @@ $dataBuildOffline = $disponivelOffline ? date('d/m/Y \à\s H:i', filemtime($zipO
 
                 <div class="versao-rodape">
                     <?php if ($disponivel): ?>
-                        <a class="botao btn-download" href="download.php?baixar=1">
-                            ⬇️ Baixar Desktop Convencional (.zip)
-                        </a>
+                        <?php if ($temExe): ?>
+                            <a class="botao btn-download" href="download.php?baixar=exe">
+                                ⬇️ Baixar Instalador Windows (.exe)
+                            </a>
+                        <?php else: ?>
+                            <a class="botao btn-download" href="download.php?baixar=1">
+                                ⬇️ Baixar Desktop Convencional (.zip)
+                            </a>
+                        <?php endif; ?>
                         <div class="download-meta">
                             <span>v<strong><?= e($versao) ?></strong></span>
                             <span>•</span>
@@ -182,11 +209,11 @@ $dataBuildOffline = $disponivelOffline ? date('d/m/Y \à\s H:i', filemtime($zipO
 
         <section class="download-grid">
             <div class="card">
-                <h2>🚀 Como instalar a versão Convencional</h2>
+                <h2>🚀 Como instalar a versão Convencional (.exe)</h2>
                 <ol class="passos-lista">
-                    <li><strong>Baixe o pacote:</strong> clique em <em>Baixar Desktop Convencional</em> (<code>GS-Group-Windows-x64.zip</code>).</li>
-                    <li><strong>Extraia a pasta:</strong> clique com o botão direito → <em>Extrair tudo...</em> (ex.: <code>C:\GS Group</code>).</li>
-                    <li><strong>Abra o app:</strong> dê duplo clique em <code>GS Group.exe</code> e fixe na Barra de Tarefas se desejar.</li>
+                    <li><strong>Baixe o instalador:</strong> clique em <em>Baixar Instalador Windows (.exe)</em> (<code>GS-Group-Setup-x64.exe</code>).</li>
+                    <li><strong>Execute o arquivo:</strong> dê duplo clique em <code>GS-Group-Setup-x64.exe</code> e confirme a instalação (não precisa de administrador).</li>
+                    <li><strong>Pronto para usar:</strong> o aplicativo cria atalhos na Área de Trabalho e Menu Iniciar, aparece em <em>Aplicativos instalados</em> do Windows e abre automaticamente.</li>
                 </ol>
             </div>
 

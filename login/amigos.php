@@ -28,7 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($alvoTxt === '') {
                 voltar_amigos('Informe o nome ou e-mail do usuário.', true);
             }
-            $s = $pdo->prepare('SELECT id, nome FROM usuarios WHERE email = ? COLLATE NOCASE OR nome = ? COLLATE NOCASE LIMIT 1');
+            $s = $pdo->prepare('SELECT id, nome FROM usuarios WHERE LOWER(email) = LOWER(?) OR LOWER(nome) = LOWER(?) LIMIT 1');
             $s->execute([$alvoTxt, $alvoTxt]);
             $alvo = $s->fetch();
             if (!$alvo) {

@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $login = trim($_POST['login'] ?? $_POST['email'] ?? '');
     $senha = $_POST['senha'] ?? '';
 
-    $stmt = $pdo->prepare('SELECT * FROM usuarios WHERE (email = ? COLLATE NOCASE OR nome = ? COLLATE NOCASE) AND email <> ?');
+    $stmt = $pdo->prepare('SELECT * FROM usuarios WHERE (LOWER(email) = LOWER(?) OR LOWER(nome) = LOWER(?)) AND email <> ?');
     $stmt->execute([$login, $login, GS_TEMP_EMAIL]);
     $usuario = null;
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $cand) {

@@ -81,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // Notas do usuário para vincular
-$s = $pdo->prepare('SELECT id, titulo FROM notas WHERE usuario_id = ? ORDER BY titulo COLLATE NOCASE');
+$s = $pdo->prepare('SELECT id, titulo FROM notas WHERE usuario_id = ? ORDER BY LOWER(titulo), titulo');
 $s->execute([$uid]);
 $minhasNotas = $s->fetchAll();
 

@@ -37,8 +37,13 @@ if (!$temAcesso) {
 function marcar_lido($salaId, $uid, $maxId) {
     global $pdo;
     if ($maxId <= 0) return;
-    $pdo->prepare('INSERT INTO sala_leitura (sala_id, usuario_id, ultimo_id) VALUES (?, ?, ?)
-                   ON CONFLICT(sala_id, usuario_id) DO UPDATE SET ultimo_id = MAX(ultimo_id, excluded.ultimo_id)')
+    $pdo->prepare("INSERT INTO sala_leitura (sala_id, usuario_id, ultimo_id, atualizado_em) VALUES (?, ?, ?, " . PG_NOW_UTC . ")
+                   ON CONFLICT(sala_id, usuario_id) DO UPDATE SET
+                       ultimo_id = GREATEST(sala_leitura.ultimo_id, EXCLUDED.ultimo_id),
+                       atualizado_em = CASE
+                           WHEN EXCLUDED.ultimo_id > sala_leitura.ultimo_id THEN EXCLUDED.atualizado_em
+                           ELSE sala_leitura.atualizado_em
+                       END")
         ->execute([$salaId, $uid, $maxId]);
 }
 
@@ -56,9 +61,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
     $texto = mb_substr($texto, 0, 1000);
-    $pdo->prepare("INSERT INTO sala_mensagens (sala_id, usuario_id, mensagem, tipo) VALUES (?, ?, ?, 'chat')")
-        ->execute([$salaId, $uid, $texto]);
-    $novoId = (int) $pdo->lastInsertId();
+    $stmtMsg = $pdo->prepare("INSERT INTO sala_mensagens (sala_id, usuario_id, mensagem, tipo) VALUES (?, ?, ?, 'chat') RETURNING id");
+    $stmtMsg->execute([$salaId, $uid, $texto]);
+    $novoId = (int) $stmtMsg->fetchColumn();
     marcar_lido($salaId, $uid, $novoId);
 
     echo json_encode(['ok' => true, 'id' => $novoId]);
@@ -94,6 +99,7 @@ foreach ($stmt->fetchAll() as $r) {
     if ($id > $maxId) $maxId = $id;
     $lista[] = [
         'id'       => $id,
+        'autor_id' => (int) $r['usuario_id'],
         'nome'     => $r['nome'],
         'inicial'  => inicial($r['nome']),
         'cor'      => cor_valida($r['cor']),
@@ -104,7 +110,30 @@ foreach ($stmt->fetchAll() as $r) {
         'minha'    => (int) $r['usuario_id'] === $uid,
     ];
 }
-if ($maxId > 0) marcar_lido($salaId, $uid, $maxId);
+$deveMarcarLido = ($_GET['ler'] ?? '1') === '1';
+if ($deveMarcarLido && $maxId > 0) {
+    marcar_lido($salaId, $uid, $maxId);
+}
+
+// Leituras dos membros da sala (para exibir "visto por" em tempo real nas mensagens)
+$sLeit = $pdo->prepare("SELECT l.usuario_id, l.ultimo_id, l.atualizado_em, u.nome, u.cor, u.foto
+                        FROM sala_leitura l
+                        JOIN usuarios u ON u.id = l.usuario_id
+                        WHERE l.sala_id = ?
+                        ORDER BY l.atualizado_em DESC");
+$sLeit->execute([$salaId]);
+$leituras = [];
+foreach ($sLeit->fetchAll() as $lr) {
+    $leituras[] = [
+        'usuario_id' => (int) $lr['usuario_id'],
+        'ultimo_id'  => (int) $lr['ultimo_id'],
+        'nome'       => $lr['nome'],
+        'inicial'    => inicial($lr['nome']),
+        'cor'        => cor_valida($lr['cor']),
+        'foto'       => arquivo_upload_existe($lr['foto'] ?? '') ? $lr['foto'] : '',
+        'visto_em'   => !empty($lr['atualizado_em']) ? data_br($lr['atualizado_em']) : '',
+    ];
+}
 
 // Assinatura simples do quadro para detectar atualizações feitas por colegas
 $qStmt = $pdo->prepare("SELECT id, titulo, status, prioridade, responsavel_id, data_hora FROM sala_quadro WHERE sala_id = ? ORDER BY id");
@@ -114,5 +143,6 @@ $quadroHash = md5(json_encode($qStmt->fetchAll()));
 echo json_encode([
     'mensagens'   => $lista,
     'ultimo_id'   => $maxId,
+    'leituras'    => $leituras,
     'quadro_hash' => $quadroHash,
 ], JSON_UNESCAPED_UNICODE);

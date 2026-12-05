@@ -1,1 +1,3 @@
 desktop/dist/
+.env
+login/.env

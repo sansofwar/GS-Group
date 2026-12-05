@@ -30,8 +30,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $sid = (int) $partes[0];
                 $mid = (int) $partes[1];
                 if ($sid > 0 && $mid > 0) {
-                    $pdo->prepare('INSERT INTO sala_leitura (sala_id, usuario_id, ultimo_id) VALUES (?, ?, ?)
-                                   ON CONFLICT(sala_id, usuario_id) DO UPDATE SET ultimo_id = MAX(ultimo_id, excluded.ultimo_id)')
+                    $pdo->prepare("INSERT INTO sala_leitura (sala_id, usuario_id, ultimo_id, atualizado_em) VALUES (?, ?, ?, " . PG_NOW_UTC . ")
+                                   ON CONFLICT(sala_id, usuario_id) DO UPDATE SET
+                                       ultimo_id = GREATEST(sala_leitura.ultimo_id, EXCLUDED.ultimo_id),
+                                       atualizado_em = CASE
+                                           WHEN EXCLUDED.ultimo_id > sala_leitura.ultimo_id THEN EXCLUDED.atualizado_em
+                                           ELSE sala_leitura.atualizado_em
+                                       END")
                         ->execute([$sid, $uid, $mid]);
                 }
             }

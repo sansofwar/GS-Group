@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $alvo = $id ? buscar_usuario($id) : null;
         $souEu = $id && $id === (int) $usuario['id'];
 
-        $stmt = $pdo->prepare('SELECT id FROM usuarios WHERE email = ? AND id <> ?');
+        $stmt = $pdo->prepare('SELECT id FROM usuarios WHERE LOWER(email) = LOWER(?) AND id <> ?');
         $stmt->execute([$email, $id]);
 
         if ($id && !$alvo) {
@@ -137,7 +137,7 @@ $sql = "SELECT u.*,
         (SELECT COUNT(*) FROM notas n WHERE n.usuario_id = u.id) AS qtd_notas,
         (SELECT COUNT(*) FROM pastas p WHERE p.usuario_id = u.id) AS qtd_pastas
         FROM usuarios u
-        WHERE (u.nome LIKE ? OR u.email LIKE ?)";
+        WHERE (u.nome ILIKE ? OR u.email ILIKE ?)";
 $params = ["%$busca%", "%$busca%"];
 if ($filtroCargo !== '') {
     $sql .= " AND u.cargo = ?";

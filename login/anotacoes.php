@@ -109,9 +109,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['notas_erro'] = "Limite de {$info['max_notas']} nota(s) atingido para o cargo {$info['nome']}.";
                     ir($voltar);
                 }
-                $pdo->prepare("INSERT INTO notas (usuario_id, pasta_id, titulo, conteudo) VALUES (?, ?, 'Sem título', '')")
-                    ->execute([$uid, pasta_valida($_POST['pasta_id'] ?? 0)]);
-                ir(['nota' => $pdo->lastInsertId(), 'modo' => 'editar']);
+                $stmtNova = $pdo->prepare("INSERT INTO notas (usuario_id, pasta_id, titulo, conteudo) VALUES (?, ?, 'Sem título', '') RETURNING id");
+                $stmtNova->execute([$uid, pasta_valida($_POST['pasta_id'] ?? 0)]);
+                ir(['nota' => (int) $stmtNova->fetchColumn(), 'modo' => 'editar']);
 
             case 'salvar_nota':
                 $notaAlvo = buscar_nota_acessivel($_POST['id'] ?? 0);
@@ -119,10 +119,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $id = (int) $notaAlvo['id'];
                     $titulo = trim($_POST['titulo'] ?? '') ?: 'Sem título';
                     if ($notaAlvo['eh_dono']) {
-                        $pdo->prepare("UPDATE notas SET titulo = ?, conteudo = ?, pasta_id = ?, atualizado_em = datetime('now') WHERE id = ?")
+                        $pdo->prepare("UPDATE notas SET titulo = ?, conteudo = ?, pasta_id = ?, atualizado_em = " . PG_NOW_UTC . " WHERE id = ?")
                             ->execute([mb_substr($titulo, 0, 120), rtrim($_POST['conteudo'] ?? ''), pasta_valida($_POST['pasta_id'] ?? 0), $id]);
                     } else {
-                        $pdo->prepare("UPDATE notas SET titulo = ?, conteudo = ?, atualizado_em = datetime('now') WHERE id = ?")
+                        $pdo->prepare("UPDATE notas SET titulo = ?, conteudo = ?, atualizado_em = " . PG_NOW_UTC . " WHERE id = ?")
                             ->execute([mb_substr($titulo, 0, 120), rtrim($_POST['conteudo'] ?? ''), $id]);
                     }
                     ir(['nota' => $id, 'modo' => ($_POST['modo'] ?? '') === 'ler' ? '' : 'editar', 'salvo' => 1]);
@@ -149,7 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['notas_erro'] = 'Informe o nome ou e-mail do usuário para convidar.';
                     ir(['nota' => $id, 'compartilhar' => 1]);
                 }
-                $sU = $pdo->prepare('SELECT id, nome FROM usuarios WHERE email = ? COLLATE NOCASE OR nome = ? COLLATE NOCASE LIMIT 1');
+                $sU = $pdo->prepare('SELECT id, nome FROM usuarios WHERE LOWER(email) = LOWER(?) OR LOWER(nome) = LOWER(?) LIMIT 1');
                 $sU->execute([$alvoTxt, $alvoTxt]);
                 $conv = $sU->fetch();
                 if (!$conv) {
@@ -213,11 +213,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // ===== Dados =====
 
-$s = $pdo->prepare('SELECT * FROM pastas WHERE usuario_id = ? ORDER BY nome COLLATE NOCASE');
+$s = $pdo->prepare('SELECT * FROM pastas WHERE usuario_id = ? ORDER BY LOWER(nome), nome');
 $s->execute([$uid]);
 $pastas = $s->fetchAll();
 
-$s = $pdo->prepare('SELECT id, titulo, pasta_id, conteudo, atualizado_em FROM notas WHERE usuario_id = ? ORDER BY titulo COLLATE NOCASE');
+$s = $pdo->prepare('SELECT id, titulo, pasta_id, conteudo, atualizado_em FROM notas WHERE usuario_id = ? ORDER BY LOWER(titulo), titulo');
 $s->execute([$uid]);
 $listaNotas = $s->fetchAll();
 
@@ -263,6 +263,28 @@ $ehDono     = $atual && !empty($atual['eh_dono']);
 $podeEditar = $atual && ($ehDono || $atual['permissao'] === 'editor');
 $modo       = ($atual && $podeEditar && ($_GET['modo'] ?? '') === 'editar') ? 'editar' : 'ler';
 
+$visualizacoesNota = [];
+if ($atual) {
+    $notaAtualId = (int) $atual['id'];
+    if (!isset($_GET['salvo'])) {
+        $pdo->prepare("INSERT INTO nota_visualizacoes (nota_id, usuario_id, visualizacoes, primeira_vez, ultimo_acesso)
+                       VALUES (?, ?, 1, " . PG_NOW_UTC . ", " . PG_NOW_UTC . ")
+                       ON CONFLICT (nota_id, usuario_id) DO UPDATE SET
+                           visualizacoes = nota_visualizacoes.visualizacoes + 1,
+                           ultimo_acesso = EXCLUDED.ultimo_acesso")
+            ->execute([$notaAtualId, $uid]);
+    }
+
+    $sVisN = $pdo->prepare("SELECT v.usuario_id, v.visualizacoes, v.primeira_vez, v.ultimo_acesso,
+                                   u.nome, u.cor, u.foto, u.ultimo_acesso AS user_ultimo_acesso, u.status_online
+                            FROM nota_visualizacoes v
+                            JOIN usuarios u ON u.id = v.usuario_id
+                            WHERE v.nota_id = ?
+                            ORDER BY v.ultimo_acesso DESC");
+    $sVisN->execute([$notaAtualId]);
+    $visualizacoesNota = $sVisN->fetchAll();
+}
+
 $compartilhadosNota = [];
 $meusAmigos = [];
 if ($ehDono) {
@@ -271,7 +293,7 @@ if ($ehDono) {
                          FROM nota_compartilhamentos nc
                          JOIN usuarios u ON u.id = nc.usuario_id
                          WHERE nc.nota_id = ?
-                         ORDER BY CASE WHEN nc.status = 'aceito' THEN 0 ELSE 1 END, u.nome COLLATE NOCASE");
+                         ORDER BY CASE WHEN nc.status = 'aceito' THEN 0 ELSE 1 END, LOWER(u.nome), u.nome");
     $sM->execute([(int) $atual['id']]);
     $compartilhadosNota = $sM->fetchAll();
     $meusAmigos = listar_amigos($uid);
@@ -481,6 +503,9 @@ function opcoes_pastas($pai = 0, $nivel = 0) {
                     <?php endif; ?>
                     <span class="doc-acoes">
                         <?php if (isset($_GET['salvo'])): ?><span class="status ok-txt" id="status">✔ Salvo</span><?php endif; ?>
+                        <button type="button" class="btn-vistos" id="btn-abrir-vistos-nota" title="Ver quem visualizou esta anotação">
+                            👁️ <span><?= count($visualizacoesNota) ?></span>
+                        </button>
                         <details class="export-menu" id="export-menu">
                             <summary class="botao secundario" title="Exportar esta anotação para o computador">⬇️ Exportar ▾</summary>
                             <div class="export-lista">
@@ -512,6 +537,7 @@ function opcoes_pastas($pai = 0, $nivel = 0) {
                     <h1 class="doc-titulo"><?= e($atual['titulo']) ?></h1>
                     <p class="doc-meta">
                         Atualizado em <?= data_br($atual['atualizado_em']) ?>
+                        · 👁️ <?= count($visualizacoesNota) ?> <?= count($visualizacoesNota) === 1 ? 'visualização' : 'visualizações' ?>
                         <?php if (!$ehDono): ?>
                             · Proprietário: <strong><?= e($atual['dono_nome']) ?></strong>
                         <?php endif; ?>
@@ -542,6 +568,9 @@ function opcoes_pastas($pai = 0, $nivel = 0) {
                         <?php endif; ?>
                         <span class="doc-acoes">
                             <span class="status" id="status"><?= isset($_GET['salvo']) ? '✔ Salvo' : '' ?></span>
+                            <button type="button" class="btn-vistos" id="btn-abrir-vistos-nota" title="Ver quem visualizou esta anotação">
+                                👁️ <span><?= count($visualizacoesNota) ?></span>
+                            </button>
                             <button type="submit" name="modo" value="ler" class="botao secundario" title="Salvar e ler">👁️ Ler</button>
                             <button type="submit" name="modo" value="editar" id="btn-salvar" title="Salvar (Ctrl+S)">💾 Salvar</button>
                         </span>
@@ -682,6 +711,49 @@ function opcoes_pastas($pai = 0, $nivel = 0) {
                         </div>
                     <?php endif; ?>
                 </div>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <!-- Modal: Quem visualizou esta anotação -->
+    <?php if ($atual): ?>
+    <div id="vistos-nota-overlay" class="modal-overlay" hidden>
+        <div class="modal-box" style="max-width: 460px" role="dialog" aria-modal="true" aria-labelledby="vistos-nota-titulo">
+            <div class="modal-topo">
+                <h2 id="vistos-nota-titulo">👁️ Quem visualizou (<?= count($visualizacoesNota) ?>)</h2>
+                <button type="button" class="mini" id="btn-fechar-vistos-nota" title="Fechar">✕</button>
+            </div>
+            <div class="modal-corpo">
+                <?php if (!$visualizacoesNota): ?>
+                    <p class="suave" style="text-align: center; padding: 18px 0">Nenhuma visualização registrada ainda.</p>
+                <?php else: ?>
+                    <div class="vistos-lista">
+                        <?php foreach ($visualizacoesNota as $vn):
+                            $presVn = status_presenca($vn['user_ultimo_acesso'], $vn['status_online']);
+                            $ehDonoVn = (int) $vn['usuario_id'] === (int) $atual['usuario_id'];
+                            $ehEuVn = (int) $vn['usuario_id'] === $uid;
+                        ?>
+                            <div class="visto-item">
+                                <div class="amigo-esq">
+                                    <span class="avatar-presenca">
+                                        <?= avatar_html($vn, 'mini-av') ?>
+                                        <span class="presenca-dot <?= $presVn['online'] ? 'online' : 'offline' ?>" title="<?= e($presVn['texto']) ?>"></span>
+                                    </span>
+                                    <div class="amigo-dados">
+                                        <strong>
+                                            <?= e($vn['nome']) ?>
+                                            <?php if ($ehDonoVn): ?><small class="suave">(proprietário)</small><?php elseif ($ehEuVn): ?><small class="suave">(você)</small><?php endif; ?>
+                                        </strong>
+                                        <span class="visto-meta">
+                                            <?= (int) $vn['visualizacoes'] ?> <?= (int) $vn['visualizacoes'] === 1 ? 'visualização' : 'visualizações' ?> · último acesso em <?= data_br($vn['ultimo_acesso']) ?>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -992,6 +1064,22 @@ function opcoes_pastas($pai = 0, $nivel = 0) {
                     texto.setRangeText('    ', texto.selectionStart, texto.selectionEnd, 'end');
                     form.dispatchEvent(new Event('input'));
                 }
+            });
+        }
+
+        // Modal de visualizações da anotação
+        var btnVisNota = document.getElementById('btn-abrir-vistos-nota');
+        var visNotaOv  = document.getElementById('vistos-nota-overlay');
+        var btnFecharVN = document.getElementById('btn-fechar-vistos-nota');
+        if (btnVisNota && visNotaOv) {
+            btnVisNota.addEventListener('click', function () { visNotaOv.hidden = false; });
+        }
+        if (btnFecharVN && visNotaOv) {
+            btnFecharVN.addEventListener('click', function () { visNotaOv.hidden = true; });
+        }
+        if (visNotaOv) {
+            visNotaOv.addEventListener('click', function (e) {
+                if (e.target === visNotaOv) visNotaOv.hidden = true;
             });
         }
     })();
