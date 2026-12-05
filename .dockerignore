@@ -1,0 +1,7 @@
+.git
+.gitignore
+.env
+login/.env
+login/banco.sqlite
+desktop/
+*.md
