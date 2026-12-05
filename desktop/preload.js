@@ -3,6 +3,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('gsConfig', {
     carregar: () => ipcRenderer.invoke('config:carregar'),
     salvar:   (dados) => ipcRenderer.invoke('config:salvar', dados),
+    testar:   (dados) => ipcRenderer.invoke('config:testar', dados),
+    abrir:    () => ipcRenderer.invoke('config:abrir'),
+    cancelar: () => ipcRenderer.invoke('config:cancelar'),
 });
 
 contextBridge.exposeInMainWorld('gsUpdater', {

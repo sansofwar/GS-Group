@@ -6,8 +6,8 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 
-const URL_LOCAL = 'http://127.0.0.1:8000';
-const ICONE     = path.join(__dirname, 'icon.png');
+const PORTA_LOCAL_PADRAO = 8000;
+const ICONE              = path.join(__dirname, 'icon.png');
 
 let janela = null;
 let janelaConfig = null;
@@ -49,7 +49,16 @@ if (!app.requestSingleInstanceLock()) {
 
 app.setAppUserModelId('GS Group');
 
-// ===== Configuração do servidor (Local ou Remoto) =====
+// ===== Configuração do servidor (Localhost ou Servidor Dedicado) =====
+
+function normalizarPorta(p) {
+    const n = parseInt(p, 10);
+    return (Number.isInteger(n) && n >= 1024 && n <= 65535) ? n : PORTA_LOCAL_PADRAO;
+}
+
+function normalizarUrl(u) {
+    return String(u || '').trim().replace(/\/+$/, '');
+}
 
 function caminhoConfig() {
     return path.join(app.getPath('userData'), 'servidor.json');
@@ -58,19 +67,45 @@ function caminhoConfig() {
 function lerConfig() {
     try {
         const d = JSON.parse(fs.readFileSync(caminhoConfig(), 'utf8'));
-        return { modo: d.modo === 'remoto' ? 'remoto' : 'local', urlRemota: d.urlRemota || '' };
+        return {
+            modo: d.modo === 'remoto' ? 'remoto' : 'local',
+            urlRemota: normalizarUrl(d.urlRemota),
+            portaLocal: normalizarPorta(d.portaLocal),
+            perguntarAoIniciar: Boolean(d.perguntarAoIniciar),
+            configurado: d.configurado !== false,
+        };
     } catch {
-        return { modo: 'local', urlRemota: '' };
+        return {
+            modo: 'local',
+            urlRemota: '',
+            portaLocal: PORTA_LOCAL_PADRAO,
+            perguntarAoIniciar: false,
+            configurado: false,
+        };
     }
 }
 
 function salvarConfig(cfg) {
-    fs.writeFileSync(caminhoConfig(), JSON.stringify(cfg, null, 2));
+    const limpo = {
+        modo: cfg.modo === 'remoto' ? 'remoto' : 'local',
+        urlRemota: normalizarUrl(cfg.urlRemota),
+        portaLocal: normalizarPorta(cfg.portaLocal),
+        perguntarAoIniciar: Boolean(cfg.perguntarAoIniciar),
+        configurado: cfg.configurado !== false,
+    };
+    fs.mkdirSync(path.dirname(caminhoConfig()), { recursive: true });
+    fs.writeFileSync(caminhoConfig(), JSON.stringify(limpo, null, 2));
+    return limpo;
+}
+
+function urlParaConfig(cfg) {
+    return (cfg.modo === 'remoto' && cfg.urlRemota)
+        ? cfg.urlRemota
+        : `http://127.0.0.1:${normalizarPorta(cfg.portaLocal)}`;
 }
 
 function urlAtual() {
-    const cfg = lerConfig();
-    return (cfg.modo === 'remoto' && cfg.urlRemota) ? cfg.urlRemota : URL_LOCAL;
+    return urlParaConfig(lerConfig());
 }
 
 function ipsLocais() {
@@ -88,34 +123,52 @@ function clienteHttp(url) {
     return url.startsWith('https://') ? https : http;
 }
 
-function servidorOnline(baseUrl) {
+function testarServidor(baseUrl, timeoutMs = 3500) {
     return new Promise((resolve) => {
         try {
-            const req = clienteHttp(baseUrl).get(baseUrl + '/index.php', (res) => {
+            const limpa = normalizarUrl(baseUrl);
+            if (!/^https?:\/\/.+/i.test(limpa)) {
+                resolve({ ok: false, url: limpa, erro: 'URL inválida. Use http:// ou https://' });
+                return;
+            }
+            const req = clienteHttp(limpa).get(limpa + '/index.php', (res) => {
                 res.resume();
-                resolve(true);
+                resolve({ ok: true, url: limpa, status: res.statusCode || 200 });
             });
-            req.on('error', () => resolve(false));
-            req.setTimeout(2500, () => { req.destroy(); resolve(false); });
-        } catch {
-            resolve(false);
+            req.on('error', (err) => {
+                resolve({ ok: false, url: limpa, erro: err && err.code ? err.code : 'Servidor inacessível' });
+            });
+            req.setTimeout(timeoutMs, () => {
+                req.destroy();
+                resolve({ ok: false, url: limpa, erro: 'Tempo limite esgotado (timeout)' });
+            });
+        } catch (err) {
+            resolve({ ok: false, url: String(baseUrl || ''), erro: err && err.message ? err.message : 'Endereço inválido' });
         }
     });
 }
 
+async function servidorOnline(baseUrl) {
+    const res = await testarServidor(baseUrl, 2500);
+    return res.ok;
+}
+
 async function garantirServidor() {
     const cfg = lerConfig();
-    const base = urlAtual();
+    const base = urlParaConfig(cfg);
 
     if (await servidorOnline(base)) return true;
 
-    // Se estiver em modo remoto, não tenta iniciar WSL local
+    // Se estiver em modo servidor dedicado, não tenta iniciar WSL local
     if (cfg.modo === 'remoto') return false;
 
-    // Sobe o PHP do WSL Ubuntu ouvindo em 0.0.0.0:8000 (permite colegas na mesma rede conectarem)
+    const porta = normalizarPorta(cfg.portaLocal);
+    encerrarServidor();
+
+    // Sobe o PHP do WSL Ubuntu ouvindo em 0.0.0.0:<porta> (permite colegas na mesma rede conectarem)
     servidorPhp = spawn(
         'wsl.exe',
-        ['-d', 'Ubuntu', '--', 'bash', '-lic', 'cd ~/estudos-php/teste/login && exec php -S 0.0.0.0:8000'],
+        ['-d', 'Ubuntu', '--', 'bash', '-lic', `cd ~/estudos-php/teste/login && exec php -S 0.0.0.0:${porta}`],
         { windowsHide: true, stdio: 'ignore' }
     );
     servidorPhp.on('error', () => {});
@@ -340,16 +393,22 @@ ipcMain.handle('update:instalar', async () => {
 });
 
 function abrirConfigServidor() {
-    if (janelaConfig) { janelaConfig.focus(); return; }
+    if (janelaConfig && !janelaConfig.isDestroyed()) {
+        janelaConfig.focus();
+        return;
+    }
     janelaConfig = new BrowserWindow({
-        width: 540,
-        height: 490,
-        resizable: false,
-        title: 'Configurar Servidor · GS Group',
+        width: 600,
+        height: 620,
+        minWidth: 520,
+        minHeight: 540,
+        resizable: true,
+        title: 'Selecionar Servidor · GS Group',
         icon: ICONE,
         backgroundColor: '#0b1120',
         autoHideMenuBar: true,
-        parent: janela || undefined,
+        parent: janela && !janela.isDestroyed() ? janela : undefined,
+        modal: false,
         webPreferences: {
             contextIsolation: true,
             nodeIntegration: false,
@@ -360,15 +419,58 @@ function abrirConfigServidor() {
     janelaConfig.on('closed', () => { janelaConfig = null; });
 }
 
-ipcMain.handle('config:carregar', () => ({
-    ...lerConfig(),
-    ips: ipsLocais(),
-}));
+ipcMain.handle('config:carregar', (ev) => {
+    const cfg = lerConfig();
+    const ehJanelaModal = Boolean(janelaConfig && !janelaConfig.isDestroyed() && ev.sender === janelaConfig.webContents);
+    return {
+        ...cfg,
+        urlAtual: urlParaConfig(cfg),
+        ips: ipsLocais(),
+        ehJanelaModal,
+    };
+});
+
+ipcMain.handle('config:testar', async (_ev, dados) => {
+    const modo = dados && dados.modo === 'remoto' ? 'remoto' : 'local';
+    const porta = normalizarPorta(dados && dados.portaLocal);
+    const destino = modo === 'remoto'
+        ? normalizarUrl(dados && dados.urlRemota)
+        : `http://127.0.0.1:${porta}`;
+    return testarServidor(destino, 4000);
+});
 
 ipcMain.handle('config:salvar', async (_ev, dados) => {
-    salvarConfig({ modo: dados.modo, urlRemota: dados.urlRemota || '' });
-    if (janelaConfig) janelaConfig.close();
+    const anterior = lerConfig();
+    const novo = salvarConfig({
+        modo: dados.modo,
+        urlRemota: dados.urlRemota || '',
+        portaLocal: dados.portaLocal,
+        perguntarAoIniciar: dados.perguntarAoIniciar,
+        configurado: true,
+    });
+
+    if (novo.modo === 'remoto' || anterior.portaLocal !== novo.portaLocal) {
+        encerrarServidor();
+    }
+
+    if (janelaConfig && !janelaConfig.isDestroyed()) {
+        janelaConfig.close();
+    }
+
+    atualizarMenuBandeja();
     await conectarApp();
+    return true;
+});
+
+ipcMain.handle('config:abrir', () => {
+    abrirConfigServidor();
+    return true;
+});
+
+ipcMain.handle('config:cancelar', () => {
+    if (janelaConfig && !janelaConfig.isDestroyed()) {
+        janelaConfig.close();
+    }
     return true;
 });
 
@@ -379,38 +481,56 @@ function abrirRota(rota) {
     if (rota) janela.loadURL(urlAtual() + rota);
 }
 
-function criarBandeja() {
-    bandeja = new Tray(ICONE);
-    bandeja.setToolTip(`GS Group v${app.getVersion()}`);
+function atualizarMenuBandeja() {
+    if (!bandeja) return;
+    const cfg = lerConfig();
+    const labelModo = cfg.modo === 'remoto'
+        ? `🌐 Servidor Dedicado (${cfg.urlRemota || 'não configurado'})`
+        : `🖥️ Localhost (127.0.0.1:${cfg.portaLocal})`;
+
+    bandeja.setToolTip(`GS Group v${app.getVersion()} · ${cfg.modo === 'remoto' ? 'Servidor Dedicado' : 'Localhost'}`);
     bandeja.setContextMenu(Menu.buildFromTemplate([
         { label: 'Abrir GS Group', click: () => abrirRota() },
+        { label: labelModo, enabled: false },
         { type: 'separator' },
         { label: '🏠 Home',      click: () => abrirRota('/painel.php') },
         { label: '🗒️ Anotações', click: () => abrirRota('/anotacoes.php') },
         { label: '⏰ Lembretes', click: () => abrirRota('/lembretes.php') },
         { label: '🏢 Salas',     click: () => abrirRota('/salas.php') },
         { type: 'separator' },
-        { label: '🌐 Configurar servidor...', click: () => abrirConfigServidor() },
+        { label: '⚙️ Trocar servidor (Localhost / Dedicado)...', click: () => abrirConfigServidor() },
         { label: `🔄 Verificar atualizações (v${app.getVersion()})`, click: () => verificarAtualizacao(false) },
         { label: 'Sair do GS Group', click: () => { saindo = true; app.quit(); } },
     ]));
+}
+
+function criarBandeja() {
+    bandeja = new Tray(ICONE);
+    atualizarMenuBandeja();
     bandeja.on('double-click', () => abrirRota());
 }
 
 async function conectarApp() {
-    if (!janela) return;
+    if (!janela || janela.isDestroyed()) return;
+    const cfg = lerConfig();
+    const destino = urlParaConfig(cfg);
     await janela.loadFile(path.join(__dirname, 'carregando.html'));
     const ok = await garantirServidor();
     if (ok) {
-        janela.loadURL(urlAtual());
+        if (!janela || janela.isDestroyed()) return;
+        janela.loadURL(destino);
         setTimeout(() => verificarAtualizacao(true), 5000);
     } else {
+        if (!janela || janela.isDestroyed()) return;
+        const tituloModo = cfg.modo === 'remoto' ? 'Servidor Dedicado' : 'Localhost';
         const resp = await dialog.showMessageBox(janela, {
             type: 'warning',
             title: 'GS Group — Não foi possível conectar',
-            message: `Não foi possível acessar ${urlAtual()}.`,
-            detail: 'Se você está conectando ao servidor de outro colega, clique em "Configurar servidor" para informar o endereço.',
-            buttons: ['Configurar servidor', 'Tentar novamente', 'Sair'],
+            message: `Não foi possível acessar o ${tituloModo} (${destino}).`,
+            detail: cfg.modo === 'remoto'
+                ? 'Verifique se o servidor dedicado está online e se o endereço está correto, ou troque para Localhost.'
+                : 'Verifique se o WSL/PHP está disponível neste computador ou troque para um Servidor Dedicado.',
+            buttons: ['Trocar servidor', 'Tentar novamente', 'Sair'],
             defaultId: 0,
         });
         if (resp.response === 0) abrirConfigServidor();
@@ -463,7 +583,12 @@ async function criarJanela() {
         }
     });
 
-    await conectarApp();
+    const cfg = lerConfig();
+    if (!cfg.configurado || cfg.perguntarAoIniciar) {
+        await janela.loadFile(path.join(__dirname, 'servidor.html'));
+    } else {
+        await conectarApp();
+    }
     setInterval(() => verificarAtualizacao(true), 15 * 60 * 1000);
 }
 

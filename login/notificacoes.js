@@ -412,6 +412,24 @@
             if (!document.hidden) verificar();
         });
 
+        // ===== Botão de seleção de servidor (Localhost / Servidor Dedicado no App Desktop) =====
+        var btnSrv = document.getElementById('btn-servidor-app');
+        var txtSrv = document.getElementById('servidor-btn-txt');
+        if (btnSrv && txtSrv && window.gsConfig && window.gsConfig.abrir) {
+            window.gsConfig.carregar().then(function (cfg) {
+                if (!cfg) return;
+                var ehRemoto = cfg.modo === 'remoto';
+                btnSrv.hidden = false;
+                btnSrv.classList.toggle('dedicado', ehRemoto);
+                txtSrv.textContent = ehRemoto ? '🌐 Dedicado' : '🖥️ Localhost';
+                btnSrv.title = (ehRemoto ? 'Servidor Dedicado: ' : 'Localhost: ') + (cfg.urlAtual || '') + ' · Clique para trocar';
+            }).catch(function () {});
+
+            btnSrv.addEventListener('click', function () {
+                window.gsConfig.abrir();
+            });
+        }
+
         // ===== Botão de atualização no topo (App Desktop Convencional e Offline) =====
         var btnUpd = document.getElementById('btn-update-app');
         var txtUpd = document.getElementById('update-btn-txt');

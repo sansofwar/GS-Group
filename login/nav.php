@@ -57,6 +57,9 @@ $totalNotif = $lembUrgentes + $convPendentes;
         <?php if (GS_OFFLINE): ?>
             <span class="selo-offline" title="Versão Offline: seus dados ficam salvos apenas neste computador">📴 Offline · dados locais</span>
         <?php endif; ?>
+        <button type="button" id="btn-servidor-app" class="update-btn servidor-btn" hidden title="Trocar entre Localhost e Servidor Dedicado">
+            <span id="servidor-btn-txt">🖥️ Localhost</span>
+        </button>
         <button type="button" id="btn-update-app" class="update-btn" hidden title="Verificar ou instalar atualizações do aplicativo">
             <span id="update-btn-txt">🔄 Atualizar</span>
         </button>

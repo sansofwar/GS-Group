@@ -16,7 +16,7 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 18px;
+      gap: 16px;
       font-family: system-ui, -apple-system, sans-serif;
       background: linear-gradient(135deg, #090d1a, #1e1b4b);
       color: #f8fafc;
@@ -43,6 +43,17 @@
     p {
       font-size: .92rem;
       color: #94a3b8;
+      text-align: center;
+    }
+
+    .url-alvo {
+      font-family: Consolas, monospace;
+      font-size: .82rem;
+      color: #c7d2fe;
+      background: rgba(99, 102, 241, .14);
+      border: 1px solid rgba(99, 102, 241, .3);
+      padding: 4px 12px;
+      border-radius: 999px;
     }
 
     .spin {
@@ -52,6 +63,22 @@
       border-top-color: #6366f1;
       border-radius: 50%;
       animation: g .8s linear infinite;
+    }
+
+    .btn-trocar {
+      margin-top: 8px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, .3);
+      background: rgba(15, 23, 42, .65);
+      color: #cbd5e1;
+      font-size: .84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-trocar:hover {
+      border-color: #6366f1;
+      color: #fff;
     }
 
     @keyframes g {
@@ -66,7 +93,35 @@
   <div class="logo">GS</div>
   <h1>GS Group</h1>
   <div class="spin"></div>
-  <p>Iniciando servidor local...</p>
+  <p id="status-txt">Conectando ao servidor...</p>
+  <span id="url-alvo" class="url-alvo" hidden></span>
+  <button type="button" id="btn-trocar" class="btn-trocar" hidden>⚙️ Trocar servidor (Localhost / Dedicado)</button>
+
+  <script>
+    (async function () {
+      if (!window.gsConfig) return;
+      try {
+        const cfg = await window.gsConfig.carregar();
+        const statusTxt = document.getElementById('status-txt');
+        const urlAlvo = document.getElementById('url-alvo');
+        const btnTrocar = document.getElementById('btn-trocar');
+
+        if (cfg.modo === 'remoto') {
+          statusTxt.textContent = 'Conectando ao Servidor Dedicado...';
+        } else {
+          statusTxt.textContent = 'Iniciando servidor Localhost...';
+        }
+        if (cfg.urlAtual) {
+          urlAlvo.textContent = cfg.urlAtual;
+          urlAlvo.hidden = false;
+        }
+        if (window.gsConfig.abrir) {
+          btnTrocar.hidden = false;
+          btnTrocar.addEventListener('click', () => window.gsConfig.abrir());
+        }
+      } catch (_) {}
+    })();
+  </script>
 </body>
 
 </html>

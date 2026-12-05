@@ -2,117 +2,384 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>Configurar Servidor · GS Group</title>
+<title>Selecionar Servidor · GS Group</title>
 <style>
   * { box-sizing: border-box; margin: 0; }
   body {
-    font-family: system-ui, -apple-system, sans-serif;
-    background: #0b1120;
+    min-height: 100vh;
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    background: radial-gradient(circle at top right, #1e1b4b 0%, #0b1120 55%);
     color: #f1f5f9;
-    padding: 28px;
+    padding: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .container {
+    width: 100%;
+    max-width: 540px;
     display: flex;
     flex-direction: column;
     gap: 18px;
   }
-  h1 { font-size: 1.35rem; }
-  p { font-size: .9rem; color: #94a3b8; line-height: 1.5; }
-  .box {
-    background: #111827;
-    border: 1px solid rgba(148,163,184,.2);
-    border-radius: 12px;
+  .topo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .logo {
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 1.2rem;
+    background: linear-gradient(135deg, #6366f1, #06b6d4);
+    box-shadow: 0 8px 20px rgba(79, 70, 229, .4);
+  }
+  h1 { font-size: 1.3rem; font-weight: 700; }
+  .sub { font-size: .88rem; color: #94a3b8; line-height: 1.45; margin-top: 2px; }
+
+  form { display: flex; flex-direction: column; gap: 14px; }
+
+  .card {
+    background: rgba(17, 24, 39, .92);
+    border: 1.5px solid rgba(148, 163, 184, .2);
+    border-radius: 14px;
     padding: 16px;
     display: flex;
     flex-direction: column;
     gap: 10px;
+    cursor: pointer;
+    transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
   }
-  label.opt { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
-  input[type="url"] {
-    width: 100%;
+  .card:hover {
+    border-color: rgba(129, 140, 248, .55);
+  }
+  .card.ativo {
+    border-color: #6366f1;
+    background: rgba(30, 41, 59, .85);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, .16);
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  label.opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 1rem;
+    cursor: pointer;
+  }
+  input[type="radio"] {
+    accent-color: #6366f1;
+    width: 17px;
+    height: 17px;
+    cursor: pointer;
+  }
+  .badge {
+    font-size: .72rem;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    letter-spacing: .02em;
+    background: rgba(99, 102, 241, .18);
+    color: #c7d2fe;
+    border: 1px solid rgba(99, 102, 241, .35);
+  }
+  .badge.dedicado {
+    background: rgba(6, 182, 212, .16);
+    color: #a5f3fc;
+    border-color: rgba(6, 182, 212, .35);
+  }
+
+  .desc { font-size: .86rem; color: #94a3b8; line-height: 1.45; }
+
+  .campo-linha {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  input[type="url"], input[type="number"] {
     padding: 10px 12px;
-    border-radius: 8px;
-    border: 1px solid rgba(148,163,184,.3);
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, .3);
     background: #0b1120;
     color: #f1f5f9;
-    font-size: .95rem;
+    font-size: .92rem;
+    outline: none;
+    transition: border-color .15s ease;
   }
+  input[type="url"] { flex: 1; width: 100%; }
+  input[type="number"] { width: 105px; }
+  input[type="url"]:focus, input[type="number"]:focus {
+    border-color: #6366f1;
+  }
+  .porta-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: .85rem;
+    color: #cbd5e1;
+  }
+
   .ip-info {
-    font-size: .84rem;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: rgba(99,102,241,.14);
-    border: 1px solid rgba(99,102,241,.35);
+    font-size: .82rem;
+    padding: 9px 12px;
+    border-radius: 9px;
+    background: rgba(99, 102, 241, .12);
+    border: 1px solid rgba(99, 102, 241, .28);
     color: #c7d2fe;
+    line-height: 1.4;
   }
   code { font-family: Consolas, monospace; color: #fff; }
-  .acoes { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
-  button {
-    padding: 10px 18px;
-    border-radius: 8px;
+
+  .btn-testar {
+    padding: 10px 14px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, .35);
+    background: #1e293b;
+    color: #e2e8f0;
+    font-size: .86rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-testar:hover:not(:disabled) { background: #334155; }
+  .btn-testar:disabled { opacity: .6; cursor: wait; }
+
+  .teste-status {
+    font-size: .83rem;
+    min-height: 18px;
+  }
+  .teste-status.ok { color: #6ee7b7; }
+  .teste-status.erro { color: #fca5a5; }
+  .teste-status.info { color: #93c5fd; }
+
+  .check-inicio {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: .86rem;
+    color: #cbd5e1;
+    cursor: pointer;
+    padding: 2px 2px;
+  }
+  .check-inicio input { accent-color: #6366f1; width: 16px; height: 16px; cursor: pointer; }
+
+  #msg { font-size: .85rem; color: #fca5a5; min-height: 18px; }
+
+  .acoes {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 2px;
+  }
+  .btn-primario {
+    padding: 11px 20px;
+    border-radius: 10px;
     border: none;
-    background: #4f46e5;
+    background: linear-gradient(135deg, #4f46e5, #6366f1);
     color: #fff;
+    font-size: .92rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .btn-primario:hover { filter: brightness(1.08); }
+  .btn-secundario {
+    padding: 11px 16px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, .3);
+    background: transparent;
+    color: #cbd5e1;
+    font-size: .9rem;
     font-weight: 600;
     cursor: pointer;
   }
-  button:hover { background: #6366f1; }
-  #msg { font-size: .85rem; color: #fca5a5; }
+  .btn-secundario:hover { background: rgba(148, 163, 184, .12); }
 </style>
 </head>
 <body>
-  <div>
-    <h1>🌐 Conectar servidor · GS Group</h1>
-    <p>Escolha se este computador vai rodar o servidor local ou se conectar ao servidor de outro colega para trabalharem juntos.</p>
+  <div class="container">
+    <div class="topo">
+      <div class="logo">GS</div>
+      <div>
+        <h1>Escolha como conectar</h1>
+        <p class="sub">Selecione se deseja rodar o GS Group em <strong>Localhost</strong> neste computador ou conectar a um <strong>Servidor Dedicado</strong>.</p>
+      </div>
+    </div>
+
+    <form id="f">
+      <div class="card" id="card-local" data-modo="local">
+        <div class="card-head">
+          <label class="opt">
+            <input type="radio" name="modo" value="local" checked>
+            🖥️ Localhost (este computador)
+          </label>
+          <span class="badge">Local</span>
+        </div>
+        <p class="desc">Inicia o servidor PHP local (WSL) automaticamente em <code>http://127.0.0.1</code>. Ideal para uso local ou para ser o anfitrião na sua rede.</p>
+        <div class="porta-wrap">
+          <label for="porta-local">Porta local:</label>
+          <input type="number" id="porta-local" min="1024" max="65535" value="8000">
+        </div>
+        <div class="ip-info" id="ip-info">Detectando endereço da sua rede...</div>
+      </div>
+
+      <div class="card" id="card-remoto" data-modo="remoto">
+        <div class="card-head">
+          <label class="opt">
+            <input type="radio" name="modo" value="remoto">
+            🌐 Servidor Dedicado
+          </label>
+          <span class="badge dedicado">Remoto / VPS</span>
+        </div>
+        <p class="desc">Conecta diretamente a um servidor dedicado (VPS, domínio HTTPS, túnel Cloudflare/ngrok ou outro computador na rede).</p>
+        <div class="campo-linha">
+          <input type="url" id="url" placeholder="https://seu-servidor.com ou http://192.168.1.50:8000">
+          <button type="button" id="btn-testar" class="btn-testar">Testar</button>
+        </div>
+        <div id="teste-status" class="teste-status"></div>
+      </div>
+
+      <label class="check-inicio">
+        <input type="checkbox" id="perguntar-inicio">
+        Perguntar qual servidor usar sempre que abrir o aplicativo
+      </label>
+
+      <p id="msg"></p>
+
+      <div class="acoes">
+        <button type="button" id="btn-cancelar" class="btn-secundario" hidden>Cancelar</button>
+        <button type="submit" class="btn-primario">Salvar e conectar →</button>
+      </div>
+    </form>
   </div>
-
-  <form id="f" style="display:flex;flex-direction:column;gap:14px">
-    <div class="box">
-      <label class="opt">
-        <input type="radio" name="modo" value="local" checked>
-        🖥️ Servidor local (nesta máquina)
-      </label>
-      <p>Inicia o PHP do WSL automaticamente em <code>0.0.0.0:8000</code>.</p>
-      <div class="ip-info" id="ip-info">Detectando endereço da sua rede...</div>
-    </div>
-
-    <div class="box">
-      <label class="opt">
-        <input type="radio" name="modo" value="remoto">
-        🌐 Conectar a outro computador / servidor
-      </label>
-      <p>Use o endereço do computador anfitrião na mesma rede Wi-Fi ou um link HTTPS da internet (ex: túnel Cloudflare/ngrok ou VPS).</p>
-      <input type="url" id="url" placeholder="http://192.168.1.50:8000 ou https://seu-gsgroup.com">
-    </div>
-
-    <p id="msg"></p>
-    <div class="acoes">
-      <button type="submit">Salvar e conectar →</button>
-    </div>
-  </form>
 
   <script>
     (async function () {
       const cfg = await window.gsConfig.carregar();
       const radios = document.querySelectorAll('input[name="modo"]');
+      const cardLocal = document.getElementById('card-local');
+      const cardRemoto = document.getElementById('card-remoto');
+      const portaInput = document.getElementById('porta-local');
       const urlInput = document.getElementById('url');
       const ipInfo = document.getElementById('ip-info');
+      const perguntarCheck = document.getElementById('perguntar-inicio');
+      const btnTestar = document.getElementById('btn-testar');
+      const testeStatus = document.getElementById('teste-status');
+      const btnCancelar = document.getElementById('btn-cancelar');
       const msg = document.getElementById('msg');
 
-      radios.forEach((r) => { r.checked = r.value === cfg.modo; });
+      function modoSelecionado() {
+        const checked = document.querySelector('input[name="modo"]:checked');
+        return checked ? checked.value : 'local';
+      }
+
+      function atualizarVisualCards() {
+        const m = modoSelecionado();
+        cardLocal.classList.toggle('ativo', m === 'local');
+        cardRemoto.classList.toggle('ativo', m === 'remoto');
+        atualizarIpInfo();
+      }
+
+      function atualizarIpInfo() {
+        const porta = parseInt(portaInput.value, 10) || 8000;
+        ipInfo.innerHTML = cfg.ips && cfg.ips.length
+          ? 'Para colegas na mesma rede conectarem aqui, compartilhe: <code>http://' + cfg.ips[0] + ':' + porta + '</code>'
+          : 'Rodando em <code>http://127.0.0.1:' + porta + '</code>. Conecte-se à rede local ou use um túnel para compartilhar.';
+      }
+
+      function selecionarModo(modo) {
+        radios.forEach((r) => { r.checked = r.value === modo; });
+        atualizarVisualCards();
+      }
+
+      // Preenche valores salvos
+      portaInput.value = cfg.portaLocal || 8000;
       if (cfg.urlRemota) urlInput.value = cfg.urlRemota;
-      ipInfo.innerHTML = cfg.ips.length
-        ? 'Para um colega na mesma rede conectar aqui, passe: <code>http://' + cfg.ips[0] + ':8000</code>'
-        : 'Conecte-se à rede local ou use um túnel (ex: Cloudflare Tunnel) para compartilhar pela internet.';
+      perguntarCheck.checked = Boolean(cfg.perguntarAoIniciar);
+      if (cfg.ehJanelaModal) btnCancelar.hidden = false;
+      selecionarModo(cfg.modo || 'local');
+
+      cardLocal.addEventListener('click', (e) => {
+        if (e.target.tagName !== 'INPUT') selecionarModo('local');
+      });
+      cardRemoto.addEventListener('click', (e) => {
+        if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') {
+          selecionarModo('remoto');
+          urlInput.focus();
+        }
+      });
+      urlInput.addEventListener('focus', () => selecionarModo('remoto'));
+      portaInput.addEventListener('focus', () => selecionarModo('local'));
+      portaInput.addEventListener('input', atualizarIpInfo);
+      radios.forEach((r) => r.addEventListener('change', atualizarVisualCards));
+
+      btnCancelar.addEventListener('click', () => {
+        window.gsConfig.cancelar();
+      });
+
+      btnTestar.addEventListener('click', async () => {
+        selecionarModo('remoto');
+        const url = urlInput.value.trim().replace(/\/+$/, '');
+        msg.textContent = '';
+        if (!/^https?:\/\/.+/i.test(url)) {
+          testeStatus.className = 'teste-status erro';
+          testeStatus.textContent = '✕ Informe uma URL válida começando com http:// ou https://';
+          return;
+        }
+        btnTestar.disabled = true;
+        testeStatus.className = 'teste-status info';
+        testeStatus.textContent = '⏳ Testando conexão com ' + url + '...';
+        try {
+          const res = await window.gsConfig.testar({ modo: 'remoto', urlRemota: url });
+          if (res && res.ok) {
+            testeStatus.className = 'teste-status ok';
+            testeStatus.textContent = '✔ Servidor dedicado online e acessível (HTTP ' + res.status + ').';
+          } else {
+            testeStatus.className = 'teste-status erro';
+            testeStatus.textContent = '✕ Não foi possível conectar: ' + (res && res.erro ? res.erro : 'servidor inacessível');
+          }
+        } catch (err) {
+          testeStatus.className = 'teste-status erro';
+          testeStatus.textContent = '✕ Falha ao testar conexão.';
+        } finally {
+          btnTestar.disabled = false;
+        }
+      });
 
       document.getElementById('f').addEventListener('submit', async (e) => {
         e.preventDefault();
         msg.textContent = '';
-        const modo = document.querySelector('input[name="modo"]:checked').value;
+        const modo = modoSelecionado();
         const url = urlInput.value.trim().replace(/\/+$/, '');
-        if (modo === 'remoto' && !/^https?:\/\/.+/i.test(url)) {
-          msg.textContent = 'Informe uma URL válida começando com http:// ou https://';
+        const portaLocal = parseInt(portaInput.value, 10) || 8000;
+
+        if (modo === 'local' && (portaLocal < 1024 || portaLocal > 65535)) {
+          msg.textContent = 'Informe uma porta local válida entre 1024 e 65535.';
           return;
         }
-        await window.gsConfig.salvar({ modo, urlRemota: url });
+        if (modo === 'remoto' && !/^https?:\/\/.+/i.test(url)) {
+          msg.textContent = 'Informe a URL do servidor dedicado começando com http:// ou https://';
+          urlInput.focus();
+          return;
+        }
+
+        await window.gsConfig.salvar({
+          modo,
+          urlRemota: url,
+          portaLocal,
+          perguntarAoIniciar: perguntarCheck.checked,
+        });
       });
     })();
   </script>

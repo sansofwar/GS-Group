@@ -1,7 +1,7 @@
 {
   "name": "gs-group-desktop",
-  "version": "1.2.0",
-  "releaseNotes": "Botão de atualização automática no topo do app, compartilhamento de anotações, amigos online, feed de perfil e exportação em PDF.",
+  "version": "1.3.0",
+  "releaseNotes": "Seleção entre Localhost (com porta configurável) e Servidor Dedicado (com teste de conexão), opção de perguntar ao iniciar e botão de troca rápida no topo do aplicativo.",
   "description": "GS Group — Aplicativo Desktop nativo para Windows",
   "main": "main.js",
   "scripts": {

@@ -117,7 +117,7 @@ $dataBuildOffline = $disponivelOffline ? date('d/m/Y \à\s H:i', filemtime($zipO
                 </p>
 
                 <ul class="recursos-lista">
-                    <li>⚡ <strong>Servidor automático:</strong> inicia o PHP do WSL em segundo plano ou conecta a um IP remoto.</li>
+                    <li>🖥️ <strong>Localhost ou Servidor Dedicado:</strong> escolha ao abrir ou troque pelo botão no topo entre rodar localmente ou conectar a um servidor dedicado/VPS.</li>
                     <li>🤝 <strong>Colaboração em tempo real:</strong> salas, chat, amigos online e convites de notas.</li>
                     <li>📌 <strong>Bandeja do sistema (Tray):</strong> continua ativo perto do relógio para notificações.</li>
                     <li>🔄 <strong>Avisos de atualização:</strong> verifica novas versões automaticamente.</li>

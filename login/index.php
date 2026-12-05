@@ -116,7 +116,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <a href="index.php" class="ativo">Entrar</a>
                     <a href="cadastro.php">Criar conta</a>
                 </nav>
-                <span id="tema-slot"></span>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <button type="button" id="btn-servidor-app" class="update-btn servidor-btn" hidden title="Trocar entre Localhost e Servidor Dedicado">
+                        <span id="servidor-btn-txt">🖥️ Localhost</span>
+                    </button>
+                    <span id="tema-slot"></span>
+                </div>
             </div>
 
             <form class="auth-form" method="post">
@@ -178,6 +183,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 b.textContent = i.type === 'password' ? '👁️' : '🙈';
             });
         });
+
+        (function () {
+            var btnSrv = document.getElementById('btn-servidor-app');
+            var txtSrv = document.getElementById('servidor-btn-txt');
+            if (!btnSrv || !txtSrv || !window.gsConfig || !window.gsConfig.abrir) return;
+            window.gsConfig.carregar().then(function (cfg) {
+                if (!cfg) return;
+                var ehRemoto = cfg.modo === 'remoto';
+                btnSrv.hidden = false;
+                btnSrv.classList.toggle('dedicado', ehRemoto);
+                txtSrv.textContent = ehRemoto ? '🌐 Dedicado' : '🖥️ Localhost';
+                btnSrv.title = (ehRemoto ? 'Servidor Dedicado: ' : 'Localhost: ') + (cfg.urlAtual || '') + ' · Clique para trocar';
+            }).catch(function () {});
+            btnSrv.addEventListener('click', function () {
+                window.gsConfig.abrir();
+            });
+        })();
     </script>
 </body>
 </html>
