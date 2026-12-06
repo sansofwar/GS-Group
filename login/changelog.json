@@ -5,14 +5,15 @@
     "titulo": "Contabilidade, Múltiplos Cargos, Menções no Chat e Instalador Moderno",
     "tag": "Atual",
     "itens": [
-      { "tipo": "novidade", "texto": "Novo cargo Tesoureiro e aba exclusiva 💰 Contábil (visível apenas para Tesoureiro e Admin) com fluxo de caixa, gráficos nativos, gastos fixos, exportação CSV e calculadora rápida." },
+      { "tipo": "novidade", "texto": "Novo cargo Tesoureiro e aba exclusiva 💰 Contábil (visível apenas para Tesoureiro e Admin) com fluxo de caixa, gráficos nativos, gastos fixos automáticos, duração/parcelas de dívidas com contador regressivo, calculadora rápida e exportações (PDF, Excel .xls, CSV, TXT e JSON)." },
       { "tipo": "novidade", "texto": "Suporte a múltiplos cargos por perfil com permissões acumulativas, limites combinados e edição por chips no painel Admin." },
       { "tipo": "novidade", "texto": "Sistema de menções (@usuário e @todos) no chat das salas com autocomplete, destaque visual e notificação dedicada." },
       { "tipo": "novidade", "texto": "Página de histórico de atualizações (Changelog) integrada ao sistema e à área de download." },
-      { "tipo": "melhoria", "texto": "Novo ícone multi-resolução do GS Group embutido diretamente no GS-Group-Setup-x64.exe e interface Dark Mode com barra de progresso real na instalação." },
+      { "tipo": "melhoria", "texto": "Instaladores Windows (.exe) modernos (Convencional e Offline) com ícone próprio multi-resolução e interface Dark Mode com progresso real." },
+      { "tipo": "melhoria", "texto": "Barra superior compacta com menu ⋯ Mais, transições suaves sem voltar ao topo no Contábil e exportações em PDF/HTML seguindo o tema escolhido pelo usuário." },
       { "tipo": "melhoria", "texto": "Otimização geral: inicialização única do schema PostgreSQL, 15 índices de performance, consolidação de queries em nav/painel, remoção de 649 linhas duplicadas de CSS e polling inteligente." },
-      { "tipo": "correcao", "texto": "Notificações gerais corrigidas: ponte nativa no App Desktop, toasts visuais no app, mensagens não lidas no sino 🔔 e separação entre notificado e ✓✓ Visto." },
-      { "tipo": "correcao", "texto": "Restauração completa de perfil.php e api_feed.php (corrigindo tela preta ao abrir perfil), alinhamento da página de Salas, animação das pastas em Anotações e atualização automática do Desktop." }
+      { "tipo": "correcao", "texto": "Atualizador automático do Desktop corrigido: barra visível com porcentagem (0% → 100%), aviso de erro na tela, botão fechar (✕) opcional e reinício manual após concluir sem erros." },
+      { "tipo": "correcao", "texto": "Notificações gerais corrigidas (ponte nativa Windows, toasts no app, mensagens não lidas no sino 🔔), restauração de perfil.php e api_feed.php, alinhamento de Salas e animação das pastas em Anotações." }
     ]
   },
   {

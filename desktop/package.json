@@ -1,7 +1,7 @@
 {
   "name": "gs-group-desktop",
-  "version": "1.4.0",
-  "releaseNotes": "Correções no atualizador automático do Desktop, notificações nativas do Windows corrigidas, alinhamento da página de Salas, animação das pastas em Anotações e restauração completa da página de Perfil.",
+  "version": "1.5.0",
+  "releaseNotes": "Módulo Contábil com gráficos, gastos fixos automáticos, parcelas de dívidas e exportação em PDF/Excel; múltiplos cargos por perfil; menções @usuário no chat; barra superior compacta; logs de atualizações; novo ícone/instalador .exe e atualizador com barra de progresso e reinício manual.",
   "description": "GS Group — Aplicativo Desktop nativo para Windows",
   "main": "main.js",
   "scripts": {
