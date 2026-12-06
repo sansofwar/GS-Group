@@ -345,6 +345,9 @@ body.app {
     position: sticky;
     top: 0;
     z-index: 25;
+    width: 100%;
+    box-sizing: border-box;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -373,44 +376,58 @@ body.app {
 .menu {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 8px;
     flex: 1;
     min-width: 0;
 }
 
+.menu-grupo {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--superficie-2);
+    border: 1px solid var(--borda);
+}
+
+.menu-grupo>a,
 .menu>a,
 .nav-mais>summary {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 6px 10px;
-    border-radius: var(--radius-sm);
+    padding: 6px 11px;
+    border-radius: 7px;
     color: var(--texto-suave);
-    font-size: .85rem;
+    font-size: .84rem;
     font-weight: 500;
     text-decoration: none;
     white-space: nowrap;
     cursor: pointer;
     list-style: none;
     user-select: none;
-    transition: background .15s ease, color .15s ease;
+    transition: background .15s ease, color .15s ease, box-shadow .15s ease;
 }
 
 .nav-mais>summary::-webkit-details-marker {
     display: none;
 }
 
+.menu-grupo>a:hover,
 .menu>a:hover,
 .nav-mais>summary:hover {
     color: var(--texto);
-    background: var(--superficie-2);
+    background: var(--superficie);
 }
 
+.menu-grupo>a.ativo,
 .menu>a.ativo,
 .nav-mais>summary.ativo {
     color: var(--primaria);
-    background: var(--ativo-bg);
+    background: var(--superficie);
     font-weight: 600;
+    box-shadow: var(--sombra-sm);
 }
 
 .nav-mais {
@@ -890,6 +907,8 @@ body.tela-cheia {
     width: 100vw;
     display: flex;
     flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
     overflow: hidden;
     background: var(--pagina);
 }
@@ -909,6 +928,42 @@ body.tela-cheia {
     display: flex;
     flex-direction: column;
     min-height: 0;
+}
+
+.notas-subtabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin: 10px 12px 2px;
+    padding: 3px;
+    border-radius: var(--radius-sm);
+    background: var(--superficie-2);
+    border: 1px solid var(--borda);
+}
+
+.notas-subtabs a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: .8rem;
+    font-weight: 600;
+    color: var(--texto-suave);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background .15s ease, color .15s ease;
+}
+
+.notas-subtabs a:hover {
+    color: var(--texto);
+}
+
+.notas-subtabs a.ativo {
+    background: var(--superficie);
+    color: var(--primaria);
+    box-shadow: var(--sombra-sm);
 }
 
 .lateral-topo {
@@ -5072,6 +5127,105 @@ body.app,
     color: var(--primaria);
 }
 
+.proj-controles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.proj-controles label {
+    min-width: 0;
+}
+
+.proj-controles input,
+.proj-controles select {
+    width: 100%;
+    min-width: 0;
+}
+
+.proj-resumo-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.proj-stat {
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--superficie-2);
+    border: 1px solid var(--borda);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.proj-stat span {
+    font-size: .76rem;
+    color: var(--texto-suave);
+    font-weight: 600;
+}
+
+.proj-stat strong {
+    font-size: 1.12rem;
+    font-weight: 800;
+}
+
+/* Seções retráteis do módulo Contábil */
+.contabil-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.contabil-sec-sum {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 18px;
+    border-radius: var(--radius);
+    background: var(--superficie);
+    border: 1px solid var(--borda);
+    color: var(--texto);
+    font-size: .94rem;
+    font-weight: 700;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.contabil-sec-sum::-webkit-details-marker {
+    display: none;
+}
+
+.contabil-sec-sum:hover {
+    border-color: var(--primaria);
+    background: var(--superficie-2);
+}
+
+.sec-chevron {
+    font-size: .95rem;
+    color: var(--texto-suave);
+    transition: transform .18s ease;
+}
+
+.contabil-sec:not([open]) .sec-chevron {
+    transform: rotate(-90deg);
+}
+
+.contabil-sec[open]>.contabil-sec-body {
+    animation: abrir-pasta .18s ease-out;
+}
+
+@media (max-width: 1100px) {
+
+    .proj-controles,
+    .proj-resumo-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
 @media (max-width: 1100px) {
     .contabil-kpis {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5434,6 +5588,156 @@ body.app,
     color: var(--texto-suave);
     padding-top: 8px;
     border-top: 1px solid var(--borda);
+}
+
+/* ===== Home: Atalhos rápidos e Bento Grid compacto ===== */
+.home-atalhos {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.home-atalho {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: var(--superficie);
+    border: 1px solid var(--borda);
+    color: var(--texto);
+    font-size: .84rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease;
+}
+
+.home-atalho:hover {
+    background: var(--ativo-bg);
+    border-color: var(--primaria);
+    color: var(--primaria);
+    transform: translateY(-1px);
+}
+
+.home-bento {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.home-card {
+    padding: 20px 22px;
+    gap: 14px;
+}
+
+.home-card-topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.home-card-topo h2 {
+    font-size: 1.04rem;
+}
+
+.home-card-topo p {
+    font-size: .8rem;
+    margin-top: 2px;
+}
+
+.home-btn-ir {
+    padding: 6px 12px;
+    font-size: .8rem;
+    white-space: nowrap;
+}
+
+.home-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.home-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--superficie-2);
+    border: 1px solid var(--borda);
+    color: var(--texto);
+    text-decoration: none;
+    font-size: .86rem;
+    transition: border-color .15s ease, background .15s ease;
+}
+
+.home-item:hover {
+    border-color: var(--primaria);
+    background: var(--ativo-bg);
+}
+
+.home-item.atrasado {
+    border-left: 3px solid #ef4444;
+}
+
+.home-item-tit {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.home-vazio {
+    font-size: .86rem;
+    padding: 6px 0;
+}
+
+.home-mini-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.home-kpi {
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--superficie-2);
+    border: 1px solid var(--borda);
+    text-decoration: none;
+    color: var(--texto);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: border-color .15s ease, background .15s ease;
+}
+
+.home-kpi:hover {
+    border-color: var(--primaria);
+    background: var(--ativo-bg);
+}
+
+.home-kpi span {
+    font-size: .74rem;
+    color: var(--texto-suave);
+    font-weight: 600;
+}
+
+.home-kpi strong {
+    font-size: 1rem;
+    font-weight: 800;
+}
+
+@media (max-width: 960px) {
+    .home-bento {
+        grid-template-columns: 1fr;
+    }
 }
 
 .gs-upd-topo {

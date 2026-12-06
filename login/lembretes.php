@@ -162,7 +162,13 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
     <main class="conteudo">
         <div class="admin-topo">
             <div>
-                <h1>⏰ Lembretes</h1>
+                <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap">
+                    <h1>⏰ Lembretes</h1>
+                    <div class="auth-tabs">
+                        <a href="anotacoes.php">🗒️ Notas</a>
+                        <a href="lembretes.php" class="ativo">⏰ Lembretes</a>
+                    </div>
+                </div>
                 <p class="suave" style="margin-top: 4px">
                     Organize prazos, tarefas e vincule lembretes diretamente às suas anotações.
                 </p>

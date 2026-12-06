@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS sala_quadro (
     sala_id             INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
     autor_id            INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
     responsavel_id      INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    nota_id             INTEGER REFERENCES notas(id) ON DELETE SET NULL,
     titulo              TEXT NOT NULL,
     descricao           TEXT NOT NULL DEFAULT '',
     data_hora           TEXT NOT NULL DEFAULT '',

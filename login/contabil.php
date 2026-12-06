@@ -606,6 +606,36 @@ $dadosGraficoCats  = [];
 foreach ($despesasPorCat as $cNome => $cVal) {
     $dadosGraficoCats[] = ['categoria' => $cNome, 'valor' => round($cVal, 2)];
 }
+
+$fixosProjecao = [];
+$qtdDividasAtivas = 0;
+$totalDividasRestante = 0.0;
+foreach ($listaFixos as $fx) {
+    if ((int) $fx['ativo'] !== 1) continue;
+    $rest = ($fx['parcelas_total'] !== null && (int) $fx['parcelas_total'] > 0)
+        ? (int) ($fx['parcelas_restantes'] ?? $fx['parcelas_total'])
+        : null;
+    if ($fx['tipo'] !== 'receita' && $rest !== null && $rest > 0) {
+        $qtdDividasAtivas++;
+        $totalDividasRestante += (float) $fx['valor'] * $rest;
+    }
+    $fixosProjecao[] = [
+        'tipo'      => $fx['tipo'],
+        'descricao' => $fx['descricao'],
+        'valor'     => (float) $fx['valor'],
+        'restantes' => $rest,
+    ];
+}
+$receitaBaseProj = round($totalReceitas > 0 ? $totalReceitas : $fixosReceitaMensal, 2);
+$gastoVarProj    = round(max(0.0, $totalDespesas - $fixosDespesaMensal), 2);
+
+// Saldo real acumulado em caixa até o fim do mês selecionado
+$sCaixa = $pdo->prepare("SELECT
+    COALESCE(SUM(CASE WHEN tipo = 'receita' THEN valor ELSE -valor END), 0) AS saldo_caixa
+    FROM contabil_lancamentos
+    WHERE data_ref <= ?");
+$sCaixa->execute([$mesAtual . '-31']);
+$saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -623,8 +653,13 @@ foreach ($despesasPorCat as $cNome => $cVal) {
 
     <main class="conteudo contabil-main" id="contabil-main">
         <script type="application/json" id="contabil-dados"><?= json_encode([
-            'meses' => $dadosGraficoMeses,
-            'cats'  => $dadosGraficoCats,
+            'meses'        => $dadosGraficoMeses,
+            'cats'         => $dadosGraficoCats,
+            'mesAtual'     => $mesAtual,
+            'fixosProj'    => $fixosProjecao,
+            'receitaBase'  => $receitaBaseProj,
+            'gastoVarBase' => $gastoVarProj,
+            'saldoCaixa'   => $saldoCaixaReal,
         ], JSON_UNESCAPED_UNICODE) ?></script>
         <!-- Cabeçalho e controle de período -->
         <section class="card contabil-topo">
@@ -681,8 +716,13 @@ foreach ($despesasPorCat as $cNome => $cVal) {
             </article>
         </section>
 
-        <!-- Gráficos (Canvas puro, funciona offline e em tema claro/escuro) -->
-        <section class="contabil-graficos">
+        <!-- Gráficos (retrátil) -->
+        <details class="contabil-sec" data-sec="graficos" open>
+            <summary class="contabil-sec-sum">
+                <span>📊 Gráficos · Fluxo de Caixa e Despesas por Categoria</span>
+                <span class="sec-chevron">▾</span>
+            </summary>
+            <section class="contabil-graficos contabil-sec-body">
             <article class="card">
                 <div class="admin-topo">
                     <div>
@@ -712,10 +752,16 @@ foreach ($despesasPorCat as $cNome => $cVal) {
                     <div id="legenda-categorias" class="cat-legenda"></div>
                 </div>
             </article>
-        </section>
+            </section>
+        </details>
 
-        <!-- Lançamento rápido + Gastos Fixos -->
-        <section class="contabil-grid-2">
+        <!-- Lançamento rápido + Gastos Fixos (retrátil) -->
+        <details class="contabil-sec" data-sec="lanc-fixos" open>
+            <summary class="contabil-sec-sum">
+                <span>➕ Novo Lançamento & 🔁 Gastos Fixos (<?= $qtdFixosAtivos ?> ativo(s))</span>
+                <span class="sec-chevron">▾</span>
+            </summary>
+            <section class="contabil-grid-2 contabil-sec-body">
             <!-- Novo Lançamento -->
             <form class="card" method="post">
                 <h2>➕ Novo lançamento</h2>
@@ -863,10 +909,16 @@ foreach ($despesasPorCat as $cNome => $cVal) {
                     <p class="suave" style="font-size:.88rem">Nenhum gasto ou receita fixa cadastrado ainda.</p>
                 <?php endif; ?>
             </article>
-        </section>
+            </section>
+        </details>
 
-        <!-- Tabela de Lançamentos do Mês -->
-        <section class="card">
+        <!-- Tabela de Lançamentos do Mês (retrátil) -->
+        <details class="contabil-sec" data-sec="tabela" open>
+            <summary class="contabil-sec-sum">
+                <span>📋 Lançamentos de <?= e($mesRotulo) ?> (<?= count($lancFiltrados) ?>)</span>
+                <span class="sec-chevron">▾</span>
+            </summary>
+            <section class="card contabil-sec-body">
             <div class="admin-topo">
                 <h2>📋 Lançamentos de <?= e($mesRotulo) ?> (<?= count($lancFiltrados) ?>)</h2>
                 <div class="auth-tabs">
@@ -946,10 +998,76 @@ foreach ($despesasPorCat as $cNome => $cVal) {
             <?php else: ?>
                 <p class="suave" style="text-align:center; padding: 20px 0">Nenhum lançamento encontrado neste filtro.</p>
             <?php endif; ?>
-        </section>
+            </section>
+        </details>
 
-        <!-- Calculadora Financeira Rápida -->
-        <section class="card">
+        <!-- Projeção do Fluxo de Caixa (retrátil) -->
+        <details class="contabil-sec" data-sec="projecao">
+            <summary class="contabil-sec-sum">
+                <span>📈 Projeção do Fluxo de Caixa (Lucro × Gasto × Meses)</span>
+                <span class="sec-chevron">▾</span>
+            </summary>
+            <section class="card contabil-sec-body">
+            <div class="admin-topo">
+                <div>
+                    <h2>📈 Projeção do Fluxo de Caixa (Lucro × Gasto × Meses)</h2>
+                    <p class="suave" style="font-size:.84rem">
+                        Puxado direto do seu fluxo de caixa: caixa atual de <strong><?= brl($saldoCaixaReal) ?></strong>, entradas de <strong><?= brl($receitaBaseProj) ?>/mês</strong><?= $qtdDividasAtivas > 0 ? (' e <strong>' . $qtdDividasAtivas . ' dívida(s)</strong> somando ' . brl($totalDividasRestante) . ' a quitar') : '' ?>.
+                    </p>
+                </div>
+                <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap">
+                    <div class="grafico-legenda-inline">
+                        <span><i style="background:#10b981"></i> Caixa acumulado</span>
+                        <span><i style="background:#4f46e5"></i> Lucro/mês</span>
+                        <span><i style="background:#ef4444"></i> Gasto/mês</span>
+                    </div>
+                    <select id="proj-meses" aria-label="Período da projeção" style="width:auto; padding:6px 12px; font-size:.84rem">
+                        <option value="3">3 meses</option>
+                        <option value="6">6 meses</option>
+                        <option value="12" selected>12 meses</option>
+                        <option value="24">24 meses</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="proj-resumo-grid">
+                <div class="proj-stat"><span>Entradas no período</span><strong id="proj-tot-rec" class="val-pos">—</strong></div>
+                <div class="proj-stat"><span>Gastos & dívidas</span><strong id="proj-tot-desp" class="val-neg">—</strong></div>
+                <div class="proj-stat"><span>Caixa projetado final</span><strong id="proj-tot-lucro">—</strong></div>
+                <div class="proj-stat"><span>Lucro médio / mês</span><strong id="proj-med-lucro">—</strong></div>
+            </div>
+
+            <div class="canvas-wrap">
+                <canvas id="grafico-projecao" height="250"></canvas>
+            </div>
+
+            <details class="fixo-retratil">
+                <summary class="quadro-form-summary">📅 Ver detalhamento mês a mês</summary>
+                <div class="tabela-wrap" style="margin-top: 12px">
+                    <table class="tabela">
+                        <thead>
+                            <tr>
+                                <th>Mês</th>
+                                <th style="text-align:right">Entradas</th>
+                                <th style="text-align:right">Gastos (Fixos + Dívidas)</th>
+                                <th style="text-align:right">Lucro do mês</th>
+                                <th style="text-align:right">Caixa acumulado</th>
+                            </tr>
+                        </thead>
+                        <tbody id="proj-tabela-corpo"></tbody>
+                    </table>
+                </div>
+            </details>
+            </section>
+        </details>
+
+        <!-- Calculadora Financeira Rápida (retrátil) -->
+        <details class="contabil-sec" data-sec="calculadora">
+            <summary class="contabil-sec-sum">
+                <span>🧮 Calculadora Financeira Rápida</span>
+                <span class="sec-chevron">▾</span>
+            </summary>
+            <section class="card contabil-sec-body">
             <h2>🧮 Calculadora Financeira Rápida</h2>
             <div class="calc-grid">
                 <div class="calc-box">
@@ -979,7 +1097,8 @@ foreach ($despesasPorCat as $cNome => $cVal) {
                     <p class="calc-res" id="calc-meta-res">—</p>
                 </div>
             </div>
-        </section>
+            </section>
+        </details>
     </main>
 
     <script>
@@ -989,6 +1108,11 @@ foreach ($despesasPorCat as $cNome => $cVal) {
         var mainEl = document.getElementById('contabil-main');
         var serieMeses = [];
         var serieCats  = [];
+        var mesAtualRef = <?= json_encode($mesAtual) ?>;
+        var fixosProj  = [];
+        var receitaBaseDados  = <?= json_encode($receitaBaseProj) ?>;
+        var gastoVarBaseDados = <?= json_encode($gastoVarProj) ?>;
+        var saldoCaixaDados   = <?= json_encode($saldoCaixaReal) ?>;
         var carregando = false;
 
         function lerDadosGraficos() {
@@ -996,8 +1120,13 @@ foreach ($despesasPorCat as $cNome => $cVal) {
             if (!tag) return;
             try {
                 var d = JSON.parse(tag.textContent || '{}');
-                serieMeses = d.meses || [];
-                serieCats  = d.cats || [];
+                serieMeses  = d.meses || [];
+                serieCats   = d.cats || [];
+                if (d.mesAtual) mesAtualRef = d.mesAtual;
+                fixosProj   = d.fixosProj || [];
+                if (typeof d.receitaBase === 'number') receitaBaseDados = d.receitaBase;
+                if (typeof d.gastoVarBase === 'number') gastoVarBaseDados = d.gastoVarBase;
+                if (typeof d.saldoCaixa === 'number') saldoCaixaDados = d.saldoCaixa;
             } catch (e) {}
         }
 
@@ -1039,6 +1168,25 @@ foreach ($despesasPorCat as $cNome => $cVal) {
                 var el = document.getElementById(id);
                 if (el) el.addEventListener('input', atualizarCalc);
             });
+            var selProj = document.getElementById('proj-meses');
+            if (selProj) selProj.addEventListener('change', desenharProjecao);
+
+            // Persiste estado aberto/fechado das abas retráteis e redesenha gráficos ao abrir
+            var CHAVE_SEC = 'contabil_secoes_v1';
+            var salvoSec = {};
+            try { salvoSec = JSON.parse(localStorage.getItem(CHAVE_SEC) || '{}'); } catch (e) {}
+            document.querySelectorAll('details.contabil-sec[data-sec]').forEach(function (det) {
+                var k = det.dataset.sec;
+                if (typeof salvoSec[k] === 'boolean') det.open = salvoSec[k];
+                det.addEventListener('toggle', function () {
+                    salvoSec[k] = det.open;
+                    try { localStorage.setItem(CHAVE_SEC, JSON.stringify(salvoSec)); } catch (e) {}
+                    if (det.open && (k === 'graficos' || k === 'projecao')) {
+                        requestAnimationFrame(desenharTudo);
+                    }
+                });
+            });
+
             atualizarCalc();
         }
 
@@ -1193,10 +1341,185 @@ foreach ($despesasPorCat as $cNome => $cVal) {
             legenda.innerHTML = htmlLeg;
         }
 
+        function desenharProjecao() {
+            var canvas = document.getElementById('grafico-projecao');
+            var tbody  = document.getElementById('proj-tabela-corpo');
+            if (!canvas || !tbody) return;
+
+            var qtdMeses = Math.max(1, parseInt((document.getElementById('proj-meses') || {}).value || '12', 10));
+            var recBase  = Math.max(0, Number(receitaBaseDados) || 0);
+            var gastoVar = Math.max(0, Number(gastoVarBaseDados) || 0);
+
+            var nomesM = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+            var partes = String(mesAtualRef || '2026-01').split('-');
+            var anoIni = parseInt(partes[0], 10) || 2026;
+            var mesIni = (parseInt(partes[1], 10) || 1) - 1;
+
+            var pontos = [];
+            var acumulado = Number(saldoCaixaDados) || 0;
+            var totRec = 0, totDesp = 0, totLucroPeriodo = 0;
+
+            for (var i = 1; i <= qtdMeses; i++) {
+                var dt = new Date(anoIni, mesIni + i, 1);
+                var label = nomesM[dt.getMonth()] + '/' + String(dt.getFullYear()).slice(-2);
+
+                var fixDespMes = 0;
+                var fixRecMes  = 0;
+                var quitadasNesteMes = [];
+                fixosProj.forEach(function (fx) {
+                    if (fx.restantes !== null && i > fx.restantes) return;
+                    if (fx.tipo === 'receita') {
+                        fixRecMes += fx.valor;
+                    } else {
+                        fixDespMes += fx.valor;
+                        if (fx.restantes !== null && i === fx.restantes) {
+                            quitadasNesteMes.push(fx.descricao);
+                        }
+                    }
+                });
+
+                var recMes   = Math.max(recBase, fixRecMes);
+                var despMes  = fixDespMes + gastoVar;
+                var lucroMes = recMes - despMes;
+                acumulado   += lucroMes;
+
+                totRec          += recMes;
+                totDesp         += despMes;
+                totLucroPeriodo += lucroMes;
+                pontos.push({ label: label, rec: recMes, desp: despMes, lucro: lucroMes, acum: acumulado, quitadas: quitadasNesteMes });
+            }
+
+            var elRec = document.getElementById('proj-tot-rec');
+            var elDesp = document.getElementById('proj-tot-desp');
+            var elLuc = document.getElementById('proj-tot-lucro');
+            var elMed = document.getElementById('proj-med-lucro');
+            if (elRec) elRec.textContent = fmtBrl(totRec);
+            if (elDesp) elDesp.textContent = fmtBrl(totDesp);
+            if (elLuc) {
+                elLuc.textContent = fmtBrl(acumulado);
+                elLuc.className = acumulado >= 0 ? 'val-pos' : 'val-neg';
+            }
+            if (elMed) {
+                var med = totLucroPeriodo / qtdMeses;
+                elMed.textContent = fmtBrl(med);
+                elMed.className = med >= 0 ? 'val-pos' : 'val-neg';
+            }
+
+            tbody.innerHTML = pontos.map(function (p) {
+                var notaQuit = p.quitadas.length
+                    ? ' <span class="pill ok-pill" style="margin-left:6px;font-size:.68rem">🎉 Quita: ' + p.quitadas.join(', ') + '</span>'
+                    : '';
+                return '<tr>'
+                     + '<td><strong>' + p.label + '</strong>' + notaQuit + '</td>'
+                     + '<td style="text-align:right" class="val-pos">' + fmtBrl(p.rec) + '</td>'
+                     + '<td style="text-align:right" class="val-neg">' + fmtBrl(p.desp) + '</td>'
+                     + '<td style="text-align:right;font-weight:700" class="' + (p.lucro >= 0 ? 'val-pos' : 'val-neg') + '">' + fmtBrl(p.lucro) + '</td>'
+                     + '<td style="text-align:right;font-weight:800" class="' + (p.acum >= 0 ? 'val-pos' : 'val-neg') + '">' + fmtBrl(p.acum) + '</td>'
+                     + '</tr>';
+            }).join('');
+
+            var dpr = window.devicePixelRatio || 1;
+            var w = canvas.parentElement.clientWidth || 680;
+            var h = 250;
+            canvas.width = w * dpr;
+            canvas.height = h * dpr;
+            canvas.style.width = w + 'px';
+            canvas.style.height = h + 'px';
+
+            var ctx = canvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, w, h);
+
+            var txtCor  = corCss('--texto-suave', '#64748b');
+            var gridCor = corCss('--borda', '#e2e8f0');
+            var padL = 74, padR = 18, padT = 18, padB = 34;
+            var plotW = Math.max(80, w - padL - padR);
+            var plotH = h - padT - padB;
+
+            var minVal = 0, maxVal = 100;
+            pontos.forEach(function (p) {
+                minVal = Math.min(minVal, p.acum, p.lucro, 0);
+                maxVal = Math.max(maxVal, p.acum, p.desp, p.lucro, 100);
+            });
+            var span = Math.max(100, (maxVal - minVal) * 1.15);
+            maxVal = minVal + span;
+
+            function yPara(v) {
+                return padT + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
+            }
+            function xPara(idx) {
+                return pontos.length === 1 ? (padL + plotW / 2) : (padL + (plotW * idx / (pontos.length - 1)));
+            }
+
+            ctx.font = '11px system-ui, -apple-system, sans-serif';
+            ctx.fillStyle = txtCor;
+            ctx.strokeStyle = gridCor;
+            ctx.lineWidth = 1;
+            for (var g = 0; g <= 4; g++) {
+                var vG = minVal + (maxVal - minVal) * (g / 4);
+                var yG = yPara(vG);
+                ctx.beginPath();
+                ctx.moveTo(padL, yG);
+                ctx.lineTo(w - padR, yG);
+                ctx.stroke();
+                ctx.textAlign = 'right';
+                ctx.fillText('R$ ' + Math.round(vG).toLocaleString('pt-BR'), padL - 8, yG + 4);
+            }
+
+            // Área suave sob lucro acumulado
+            var grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+            grad.addColorStop(0, 'rgba(16, 185, 129, 0.24)');
+            grad.addColorStop(1, 'rgba(16, 185, 129, 0.01)');
+            ctx.beginPath();
+            pontos.forEach(function (p, i) {
+                var x = xPara(i), y = yPara(p.acum);
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            });
+            ctx.lineTo(xPara(pontos.length - 1), yPara(Math.max(0, minVal)));
+            ctx.lineTo(xPara(0), yPara(Math.max(0, minVal)));
+            ctx.closePath();
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            function desenharLinha(campo, cor, tracejada) {
+                ctx.save();
+                ctx.strokeStyle = cor;
+                ctx.lineWidth = tracejada ? 2 : 2.5;
+                if (tracejada) ctx.setLineDash([5, 4]);
+                ctx.beginPath();
+                pontos.forEach(function (p, i) {
+                    var x = xPara(i), y = yPara(p[campo]);
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                });
+                ctx.stroke();
+                ctx.restore();
+                pontos.forEach(function (p, i) {
+                    ctx.fillStyle = cor;
+                    ctx.beginPath();
+                    ctx.arc(xPara(i), yPara(p[campo]), 3, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            desenharLinha('desp', '#ef4444', true);
+            desenharLinha('lucro', '#4f46e5', false);
+            desenharLinha('acum', '#10b981', false);
+
+            var passoLabel = pontos.length > 14 ? 2 : 1;
+            ctx.fillStyle = txtCor;
+            ctx.textAlign = 'center';
+            pontos.forEach(function (p, i) {
+                if (i % passoLabel === 0 || i === pontos.length - 1) {
+                    ctx.fillText(p.label, xPara(i), h - 12);
+                }
+            });
+        }
+
         function desenharTudo() {
             lerDadosGraficos();
             desenharFluxo();
             desenharCategorias();
+            desenharProjecao();
         }
 
         function aplicarRespostaHtml(html, novaUrl, scrollY) {

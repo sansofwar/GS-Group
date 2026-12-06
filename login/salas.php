@@ -198,6 +198,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $status = in_array($_POST['status'] ?? '', ['fazer', 'andamento', 'concluido'], true) ? $_POST['status'] : 'fazer';
             $respId = (int) ($_POST['responsavel_id'] ?? 0);
             $respVal = ($respId && papel_na_sala($sala, $respId)) ? $respId : null;
+            $notaReq = (int) ($_POST['nota_id'] ?? 0);
+            $notaVal = null;
+            if ($notaReq > 0) {
+                $sN = $pdo->prepare("SELECT n.id FROM notas n
+                                     LEFT JOIN nota_compartilhamentos nc ON nc.nota_id = n.id AND nc.usuario_id = ? AND nc.status = 'aceito'
+                                     WHERE n.id = ? AND (n.usuario_id = ? OR nc.usuario_id IS NOT NULL)");
+                $sN->execute([$uid, $notaReq, $uid]);
+                if ($sN->fetchColumn()) $notaVal = $notaReq;
+            }
             $dtRaw  = trim($_POST['data_hora'] ?? '');
             $dtFmt  = '';
             if ($dtRaw !== '') {
@@ -214,14 +223,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$card || !pode_editar_card($meuPapel, $card, $uid)) {
                     voltar_sala($salaId, 'Você não tem permissão para editar este lembrete.', true);
                 }
-                $pdo->prepare('UPDATE sala_quadro SET titulo = ?, descricao = ?, data_hora = ?, prioridade = ?, status = ?, responsavel_id = ? WHERE id = ?')
-                    ->execute([mb_substr($titulo, 0, 120), mb_substr($desc, 0, 500), $dtFmt, $prio, $status, $respVal, $itemId]);
+                if ($notaReq > 0 && $notaVal === null && (int) ($card['nota_id'] ?? 0) === $notaReq) {
+                    $notaVal = $notaReq;
+                }
+                $pdo->prepare('UPDATE sala_quadro SET titulo = ?, descricao = ?, data_hora = ?, prioridade = ?, status = ?, responsavel_id = ?, nota_id = ? WHERE id = ?')
+                    ->execute([mb_substr($titulo, 0, 120), mb_substr($desc, 0, 500), $dtFmt, $prio, $status, $respVal, $notaVal, $itemId]);
                 registrar_evento_sala($salaId, $uid, "editou o lembrete \"$titulo\"");
                 voltar_sala($salaId, 'Lembrete do quadro atualizado!');
             } else {
                 if ($meuNivel < 2) voltar_sala($salaId, 'Leitores não podem criar lembretes no quadro.', true);
-                $pdo->prepare('INSERT INTO sala_quadro (sala_id, autor_id, responsavel_id, titulo, descricao, data_hora, prioridade, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-                    ->execute([$salaId, $uid, $respVal, mb_substr($titulo, 0, 120), mb_substr($desc, 0, 500), $dtFmt, $prio, $status]);
+                $pdo->prepare('INSERT INTO sala_quadro (sala_id, autor_id, responsavel_id, nota_id, titulo, descricao, data_hora, prioridade, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$salaId, $uid, $respVal, $notaVal, mb_substr($titulo, 0, 120), mb_substr($desc, 0, 500), $dtFmt, $prio, $status]);
                 registrar_evento_sala($salaId, $uid, "adicionou \"$titulo\" ao quadro");
                 voltar_sala($salaId, 'Lembrete adicionado ao quadro!');
             }
@@ -336,6 +348,7 @@ $visualizacoesSala = [];
 $colunas = ['fazer' => [], 'andamento' => [], 'concluido' => []];
 $historicoProgresso = [];
 $papeisPorUid = [];
+$notasVinculaveis = [];
 $editItem = null;
 
 if ($salaAtual) {
@@ -376,15 +389,26 @@ if ($salaAtual) {
         $papeisPorUid[(int) $mb['id']] = $mb['permissao'];
     }
 
+    // Notas acessíveis pelo usuário para vincular a atividades da sala
+    $sNV = $pdo->prepare("SELECT n.id, n.titulo, (n.usuario_id = ?) AS minha
+                          FROM notas n
+                          LEFT JOIN nota_compartilhamentos nc ON nc.nota_id = n.id AND nc.usuario_id = ? AND nc.status = 'aceito'
+                          WHERE n.usuario_id = ? OR nc.usuario_id IS NOT NULL
+                          ORDER BY minha DESC, LOWER(n.titulo), n.titulo");
+    $sNV->execute([$uid, $uid, $uid]);
+    $notasVinculaveis = $sNV->fetchAll();
+
     // Cards do quadro (ativos + histórico de progresso aprovado)
     $s = $pdo->prepare("SELECT q.*,
                         a.nome AS autor_nome, a.cor AS autor_cor, a.foto AS autor_foto,
                         r.nome AS resp_nome,  r.cor AS resp_cor,  r.foto AS resp_foto,
-                        i.nome AS insp_nome,  i.cor AS insp_cor,  i.foto AS insp_foto
+                        i.nome AS insp_nome,  i.cor AS insp_cor,  i.foto AS insp_foto,
+                        n.titulo AS nota_titulo
                         FROM sala_quadro q
                         JOIN usuarios a ON a.id = q.autor_id
                         LEFT JOIN usuarios r ON r.id = q.responsavel_id
                         LEFT JOIN usuarios i ON i.id = q.inspecionado_por
+                        LEFT JOIN notas n ON n.id = q.nota_id
                         WHERE q.sala_id = ?
                         ORDER BY CASE q.prioridade WHEN 'alta' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, q.id DESC");
     $s->execute([$sid]);
@@ -653,6 +677,9 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                                             <?php if (!empty($h['resp_nome'])): ?>
                                                 <span>👤 Responsável: <strong><?= e($h['resp_nome']) ?></strong></span>
                                             <?php endif; ?>
+                                            <?php if (!empty($h['nota_id']) && $h['nota_titulo'] !== null): ?>
+                                                <a class="nota-chip" href="anotacoes.php?nota=<?= (int) $h['nota_id'] ?>" title="Abrir anotação vinculada">📄 <?= e($h['nota_titulo'] ?: 'Sem título') ?></a>
+                                            <?php endif; ?>
                                             <span>🔍 Inspecionada por <strong><?= e($h['insp_nome'] ?: $h['autor_nome']) ?></strong><?= !empty($h['inspecionado_em']) ? (' em ' . e(data_br($h['inspecionado_em']))) : '' ?></span>
                                         </footer>
                                     </article>
@@ -841,6 +868,25 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                                                 <option value="concluido" <?= $st === 'concluido' ? 'selected' : '' ?>>✅ Concluído</option>
                                             </select>
                                         </label>
+                                        <label>Nota vinculada <small class="suave">(opcional)</small>
+                                            <select name="nota_id">
+                                                <option value="">Nenhuma nota</option>
+                                                <?php
+                                                $notaEditId = $editItem ? (int) ($editItem['nota_id'] ?? 0) : 0;
+                                                $achouNotaEdit = false;
+                                                foreach ($notasVinculaveis as $nv):
+                                                    $nvId = (int) $nv['id'];
+                                                    if ($nvId === $notaEditId) $achouNotaEdit = true;
+                                                ?>
+                                                    <option value="<?= $nvId ?>" <?= $notaEditId === $nvId ? 'selected' : '' ?>>
+                                                        <?= !empty($nv['minha']) ? '📄 ' : '🤝 ' ?><?= e($nv['titulo'] ?: 'Sem título') ?>
+                                                    </option>
+                                                <?php endforeach; ?>
+                                                <?php if ($notaEditId > 0 && !$achouNotaEdit && !empty($editItem['nota_titulo'])): ?>
+                                                    <option value="<?= $notaEditId ?>" selected>📄 <?= e($editItem['nota_titulo']) ?></option>
+                                                <?php endif; ?>
+                                            </select>
+                                        </label>
                                     </div>
                                     <label>Detalhes <small class="suave">(opcional)</small>
                                         <textarea name="descricao" rows="2" maxlength="500" placeholder="Contexto, links ou instruções para a equipe..."><?= e($editItem['descricao'] ?? '') ?></textarea>
@@ -902,6 +948,9 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                                                     <?php endif; ?>
                                                     <?php if ($c['resp_nome']): ?>
                                                         <span class="k-resp">👤 <?= e($c['resp_nome']) ?></span>
+                                                    <?php endif; ?>
+                                                    <?php if (!empty($c['nota_id']) && $c['nota_titulo'] !== null): ?>
+                                                        <a class="nota-chip" href="anotacoes.php?nota=<?= (int) $c['nota_id'] ?>" title="Abrir anotação vinculada">📄 <?= e($c['nota_titulo'] ?: 'Sem título') ?></a>
                                                     <?php endif; ?>
                                                 </div>
 

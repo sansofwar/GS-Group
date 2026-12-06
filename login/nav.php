@@ -39,21 +39,22 @@ $emMais = in_array($pagina, ['admin', 'download', 'atualizacoes'], true);
     <a class="logo" href="painel.php">✦ GS Group</a>
 
     <nav class="menu" aria-label="Navegação principal">
-        <a href="painel.php" class="<?= $pagina === 'home' ? 'ativo' : '' ?>">🏠 Home</a>
-        <a href="anotacoes.php" class="<?= $pagina === 'anotacoes' ? 'ativo' : '' ?>" title="Anotações">🗒️ Notas</a>
-        <a href="lembretes.php" class="<?= $pagina === 'lembretes' ? 'ativo' : '' ?>">
-            ⏰ Lembretes<?php if ($lembUrgentes > 0): ?> <span class="badge-alerta"><?= $lembUrgentes ?></span><?php endif; ?>
-        </a>
-        <a href="salas.php" class="<?= $pagina === 'salas' ? 'ativo' : '' ?>">🏢 Salas</a>
-        <a href="amigos.php" class="<?= $pagina === 'amigos' ? 'ativo' : '' ?>">
-            👥 Amigos<?php if ($pedAmizadeNav > 0): ?> <span class="badge-alerta"><?= $pedAmizadeNav ?></span><?php elseif ($amigosOnlineNav > 0): ?> <span class="badge-online" title="<?= $amigosOnlineNav ?> amigo(s) online"><?= $amigosOnlineNav ?></span><?php endif; ?>
-        </a>
-        <?php if (pode($usuario, 'acesso_contabil')): ?>
-            <a href="contabil.php" class="<?= $pagina === 'contabil' ? 'ativo' : '' ?>">💰 Contábil</a>
-        <?php endif; ?>
+        <div class="menu-grupo">
+            <a href="painel.php" class="<?= $pagina === 'home' ? 'ativo' : '' ?>">🏠 Início</a>
+            <a href="salas.php" class="<?= $pagina === 'salas' ? 'ativo' : '' ?>">🏢 Salas</a>
+            <a href="anotacoes.php" class="<?= in_array($pagina, ['anotacoes', 'lembretes'], true) ? 'ativo' : '' ?>" title="Anotações e Lembretes">
+                🗒️ Notas<?php if ($lembUrgentes > 0): ?> <span class="badge-alerta" title="<?= $lembUrgentes ?> lembrete(s) urgente(s)"><?= $lembUrgentes ?></span><?php endif; ?>
+            </a>
+            <a href="amigos.php" class="<?= $pagina === 'amigos' ? 'ativo' : '' ?>">
+                👥 Amigos<?php if ($pedAmizadeNav > 0): ?> <span class="badge-alerta"><?= $pedAmizadeNav ?></span><?php elseif ($amigosOnlineNav > 0): ?> <span class="badge-online" title="<?= $amigosOnlineNav ?> amigo(s) online"><?= $amigosOnlineNav ?></span><?php endif; ?>
+            </a>
+            <?php if (pode($usuario, 'acesso_contabil')): ?>
+                <a href="contabil.php" class="<?= $pagina === 'contabil' ? 'ativo' : '' ?>">💰 Contábil</a>
+            <?php endif; ?>
+        </div>
 
         <details class="nav-mais">
-            <summary class="<?= $emMais ? 'ativo' : '' ?>" title="Mais opções">⋯ Mais ▾</summary>
+            <summary class="<?= $emMais ? 'ativo' : '' ?>" title="Sistema e utilitários">⚙️ Sistema ▾</summary>
             <div class="nav-mais-lista">
                 <?php if (pode($usuario, 'painel_admin')): ?>
                     <a href="admin.php" class="<?= $pagina === 'admin' ? 'ativo' : '' ?>">🛡️ Administração</a>

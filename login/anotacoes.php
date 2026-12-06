@@ -38,8 +38,20 @@ function buscar_nota_acessivel($id) {
                         JOIN usuarios u ON u.id = n.usuario_id
                         LEFT JOIN nota_compartilhamentos nc
                                ON nc.nota_id = n.id AND nc.usuario_id = ? AND nc.status = 'aceito'
-                        WHERE n.id = ? AND (n.usuario_id = ? OR nc.usuario_id IS NOT NULL)");
-    $s->execute([$uid, $id, $uid]);
+                        WHERE n.id = ? AND (
+                            n.usuario_id = ?
+                            OR nc.usuario_id IS NOT NULL
+                            OR EXISTS (
+                                SELECT 1 FROM sala_quadro sq
+                                JOIN salas s ON s.id = sq.sala_id
+                                WHERE sq.nota_id = n.id
+                                  AND (s.dono_id = ? OR EXISTS (
+                                      SELECT 1 FROM sala_membros sm
+                                      WHERE sm.sala_id = s.id AND sm.usuario_id = ? AND sm.status = 'aceito'
+                                  ))
+                            )
+                        )");
+    $s->execute([$uid, $id, $uid, $uid, $uid]);
     $row = $s->fetch();
     if (!$row) return null;
     $row['eh_dono'] = ((int) $row['usuario_id'] === $uid);
@@ -374,6 +386,10 @@ function opcoes_pastas($pai = 0, $nivel = 0) {
     <main class="notas-layout">
         <!-- ===== Barra lateral: pastas e arquivos ===== -->
         <aside class="lateral">
+            <div class="notas-subtabs">
+                <a href="anotacoes.php" class="ativo">🗒️ Notas</a>
+                <a href="lembretes.php">⏰ Lembretes<?php if (!empty($lembUrgentes)): ?> <span class="badge-alerta"><?= (int) $lembUrgentes ?></span><?php endif; ?></a>
+            </div>
             <div class="lateral-topo">
                 <span class="lateral-titulo">Explorador</span>
                 <span class="lateral-acoes">
