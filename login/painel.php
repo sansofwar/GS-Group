@@ -4,19 +4,18 @@ $usuario = exigir_login();
 $pagina  = 'home';
 $cor     = cor_valida($usuario['cor']);
 $cargo   = cargo_usuario($usuario);
-$info    = cargo_info($cargo);
+$info    = limites_usuario($usuario);
 
-$s = $pdo->prepare('SELECT COUNT(*) FROM notas WHERE usuario_id = ?');
-$s->execute([$usuario['id']]);
-$qtdNotas = (int) $s->fetchColumn();
-
-$s = $pdo->prepare('SELECT COUNT(*) FROM pastas WHERE usuario_id = ?');
-$s->execute([$usuario['id']]);
-$qtdPastas = (int) $s->fetchColumn();
-
-$s = $pdo->prepare('SELECT COUNT(*) FROM lembretes WHERE usuario_id = ?');
-$s->execute([$usuario['id']]);
-$qtdLembretes = (int) $s->fetchColumn();
+$uidPainel = (int) $usuario['id'];
+$sCont = $pdo->prepare("SELECT
+    (SELECT COUNT(*) FROM notas WHERE usuario_id = ?) AS notas,
+    (SELECT COUNT(*) FROM pastas WHERE usuario_id = ?) AS pastas,
+    (SELECT COUNT(*) FROM lembretes WHERE usuario_id = ?) AS lembretes");
+$sCont->execute([$uidPainel, $uidPainel, $uidPainel]);
+$contadores = $sCont->fetch() ?: [];
+$qtdNotas     = (int) ($contadores['notas'] ?? 0);
+$qtdPastas    = (int) ($contadores['pastas'] ?? 0);
+$qtdLembretes = (int) ($contadores['lembretes'] ?? 0);
 
 $s = $pdo->prepare('SELECT l.*, n.titulo AS nota_titulo
                     FROM lembretes l
@@ -53,7 +52,7 @@ $amigosResumo = array_slice($amigosPainel, 0, 5);
             <div class="perfil-info">
                 <?= avatar_html($usuario, 'grande') ?>
                 <div class="perfil-texto">
-                    <h1>Olá, <?= e($usuario['nome']) ?>! 👋 <?= selo_cargo($cargo) ?></h1>
+                    <h1>Olá, <?= e($usuario['nome']) ?>! 👋 <?= selos_cargos($usuario) ?></h1>
                     <p class="bio"><?= $usuario['bio'] !== '' ? nl2br(e($usuario['bio'])) : '<em class="suave">Você ainda não escreveu uma bio.</em>' ?></p>
                     <p class="suave"><?= e($usuario['email']) ?></p>
                 </div>

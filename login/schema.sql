@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
     cor           TEXT NOT NULL DEFAULT '#4f46e5',
     admin         INTEGER NOT NULL DEFAULT 0,
     cargo         TEXT NOT NULL DEFAULT 'usuario',
+    cargos        TEXT NOT NULL DEFAULT '',
     foto          TEXT NOT NULL DEFAULT '',
     capa          TEXT NOT NULL DEFAULT '',
     ultimo_acesso TEXT NOT NULL DEFAULT '',
@@ -175,3 +176,48 @@ CREATE TABLE IF NOT EXISTS perfil_post_visualizacoes (
     ultimo_acesso TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'),
     PRIMARY KEY (post_id, usuario_id)
 );
+
+-- Módulo Contábil (Tesouraria)
+CREATE TABLE IF NOT EXISTS contabil_fixos (
+    id                 SERIAL PRIMARY KEY,
+    usuario_id         INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    tipo               TEXT NOT NULL DEFAULT 'despesa',
+    categoria          TEXT NOT NULL DEFAULT 'Fixo',
+    descricao          TEXT NOT NULL,
+    valor              NUMERIC(12,2) NOT NULL DEFAULT 0,
+    dia_vencimento     INTEGER NOT NULL DEFAULT 5,
+    parcelas_total     INTEGER DEFAULT NULL,
+    parcelas_restantes INTEGER DEFAULT NULL,
+    ativo              INTEGER NOT NULL DEFAULT 1,
+    criado_em          TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+CREATE TABLE IF NOT EXISTS contabil_lancamentos (
+    id         SERIAL PRIMARY KEY,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    tipo       TEXT NOT NULL DEFAULT 'despesa',
+    categoria  TEXT NOT NULL DEFAULT 'Outros',
+    descricao  TEXT NOT NULL,
+    valor      NUMERIC(12,2) NOT NULL DEFAULT 0,
+    data_ref   TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'pago',
+    fixo_id    INTEGER REFERENCES contabil_fixos(id) ON DELETE SET NULL,
+    criado_em  TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+-- Índices de performance
+CREATE INDEX IF NOT EXISTS idx_pastas_usuario ON pastas(usuario_id);
+CREATE INDEX IF NOT EXISTS idx_notas_usuario_pasta ON notas(usuario_id, pasta_id);
+CREATE INDEX IF NOT EXISTS idx_nota_comp_usuario_status ON nota_compartilhamentos(usuario_id, status);
+CREATE INDEX IF NOT EXISTS idx_amizades_amigo_status ON amizades(amigo_id, status);
+CREATE INDEX IF NOT EXISTS idx_amizades_usuario_status ON amizades(usuario_id, status);
+CREATE INDEX IF NOT EXISTS idx_lembretes_usuario_status_dt ON lembretes(usuario_id, concluido, data_hora);
+CREATE INDEX IF NOT EXISTS idx_salas_dono ON salas(dono_id);
+CREATE INDEX IF NOT EXISTS idx_sala_membros_usuario_status ON sala_membros(usuario_id, status);
+CREATE INDEX IF NOT EXISTS idx_sala_quadro_sala_status ON sala_quadro(sala_id, status);
+CREATE INDEX IF NOT EXISTS idx_sala_mensagens_sala_id ON sala_mensagens(sala_id, id);
+CREATE INDEX IF NOT EXISTS idx_perfil_posts_usuario ON perfil_posts(usuario_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_perfil_comentarios_post ON perfil_post_comentarios(post_id, id);
+CREATE INDEX IF NOT EXISTS idx_contabil_lanc_data ON contabil_lancamentos(data_ref);
+CREATE INDEX IF NOT EXISTS idx_contabil_lanc_tipo_data ON contabil_lancamentos(tipo, data_ref);
+CREATE INDEX IF NOT EXISTS idx_contabil_fixos_ativo ON contabil_fixos(ativo, dia_vencimento);

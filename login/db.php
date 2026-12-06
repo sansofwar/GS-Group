@@ -66,31 +66,250 @@ try {
     exit("Erro ao conectar ao PostgreSQL ({$pgHost}:{$pgPort}/{$pgDb}): " . $e->getMessage() . "\nVerifique se o serviço PostgreSQL está ativo, se a extensão pdo_pgsql está habilitada no PHP e se as credenciais em login/.env estão corretas.");
 }
 
-$pdo->exec("CREATE TABLE IF NOT EXISTS usuarios (
-    id            SERIAL PRIMARY KEY,
-    nome          TEXT NOT NULL,
-    email         TEXT NOT NULL UNIQUE,
-    senha         TEXT NOT NULL,
-    bio           TEXT NOT NULL DEFAULT '',
-    cor           TEXT NOT NULL DEFAULT '#4f46e5',
-    admin         INTEGER NOT NULL DEFAULT 0,
-    cargo         TEXT NOT NULL DEFAULT 'usuario',
-    foto          TEXT NOT NULL DEFAULT '',
-    capa          TEXT NOT NULL DEFAULT '',
-    ultimo_acesso TEXT NOT NULL DEFAULT '',
-    status_online INTEGER NOT NULL DEFAULT 0
-)");
+// Inicialização única do schema e índices (evita ~33 comandos DDL a cada requisição)
+$schemaMarker = sys_get_temp_dir() . '/gs_group_schema_v5_' . md5($dsn) . '.ok';
+if (!is_file($schemaMarker)) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS usuarios (
+        id            SERIAL PRIMARY KEY,
+        nome          TEXT NOT NULL,
+        email         TEXT NOT NULL UNIQUE,
+        senha         TEXT NOT NULL,
+        bio           TEXT NOT NULL DEFAULT '',
+        cor           TEXT NOT NULL DEFAULT '#4f46e5',
+        admin         INTEGER NOT NULL DEFAULT 0,
+        cargo         TEXT NOT NULL DEFAULT 'usuario',
+        cargos        TEXT NOT NULL DEFAULT '',
+        foto          TEXT NOT NULL DEFAULT '',
+        capa          TEXT NOT NULL DEFAULT '',
+        ultimo_acesso TEXT NOT NULL DEFAULT '',
+        status_online INTEGER NOT NULL DEFAULT 0
+    )");
 
-// Garante colunas de perfil caso a tabela já exista de uma versão anterior
-$pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT ''");
-$pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cor TEXT NOT NULL DEFAULT '#4f46e5'");
-$pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS admin INTEGER NOT NULL DEFAULT 0");
-$pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cargo TEXT NOT NULL DEFAULT 'usuario'");
-$pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS foto TEXT NOT NULL DEFAULT ''");
-$pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS capa TEXT NOT NULL DEFAULT ''");
-$pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultimo_acesso TEXT NOT NULL DEFAULT ''");
-$pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS status_online INTEGER NOT NULL DEFAULT 0");
-$pdo->exec("UPDATE usuarios SET cargo = 'admin' WHERE admin = 1 AND cargo = 'usuario'");
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT ''");
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cor TEXT NOT NULL DEFAULT '#4f46e5'");
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS admin INTEGER NOT NULL DEFAULT 0");
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cargo TEXT NOT NULL DEFAULT 'usuario'");
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cargos TEXT NOT NULL DEFAULT ''");
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS foto TEXT NOT NULL DEFAULT ''");
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS capa TEXT NOT NULL DEFAULT ''");
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultimo_acesso TEXT NOT NULL DEFAULT ''");
+    $pdo->exec("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS status_online INTEGER NOT NULL DEFAULT 0");
+    $pdo->exec("UPDATE usuarios SET cargo = 'admin' WHERE admin = 1 AND cargo = 'usuario'");
+    $pdo->exec("UPDATE usuarios SET cargos = cargo WHERE cargos = ''");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS pastas (
+        id         SERIAL PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nome       TEXT NOT NULL,
+        pai_id     INTEGER REFERENCES pastas(id) ON DELETE SET NULL
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS notas (
+        id            SERIAL PRIMARY KEY,
+        usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        pasta_id      INTEGER REFERENCES pastas(id) ON DELETE SET NULL,
+        titulo        TEXT NOT NULL DEFAULT '',
+        conteudo      TEXT NOT NULL DEFAULT '',
+        criado_em     TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        atualizado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+    $pdo->exec("ALTER TABLE notas ADD COLUMN IF NOT EXISTS pasta_id INTEGER REFERENCES pastas(id) ON DELETE SET NULL");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS nota_compartilhamentos (
+        nota_id       INTEGER NOT NULL REFERENCES notas(id) ON DELETE CASCADE,
+        usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        permissao     TEXT NOT NULL DEFAULT 'leitor',
+        status        TEXT NOT NULL DEFAULT 'pendente',
+        convidado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        notificado    INTEGER NOT NULL DEFAULT 0,
+        criado_em     TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        PRIMARY KEY (nota_id, usuario_id)
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS amizades (
+        id         SERIAL PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        amigo_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        status     TEXT NOT NULL DEFAULT 'pendente',
+        notificado INTEGER NOT NULL DEFAULT 0,
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        UNIQUE(usuario_id, amigo_id)
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS perfil_posts (
+        id         SERIAL PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        conteudo   TEXT NOT NULL,
+        imagem     TEXT NOT NULL DEFAULT '',
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS perfil_post_likes (
+        post_id    INTEGER NOT NULL REFERENCES perfil_posts(id) ON DELETE CASCADE,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        PRIMARY KEY (post_id, usuario_id)
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS perfil_post_comentarios (
+        id         SERIAL PRIMARY KEY,
+        post_id    INTEGER NOT NULL REFERENCES perfil_posts(id) ON DELETE CASCADE,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        conteudo   TEXT NOT NULL,
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS lembretes (
+        id          SERIAL PRIMARY KEY,
+        usuario_id  INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nota_id     INTEGER REFERENCES notas(id) ON DELETE SET NULL,
+        titulo      TEXT NOT NULL,
+        descricao   TEXT NOT NULL DEFAULT '',
+        data_hora   TEXT NOT NULL,
+        prioridade  TEXT NOT NULL DEFAULT 'normal',
+        concluido   INTEGER NOT NULL DEFAULT 0,
+        notificado  INTEGER NOT NULL DEFAULT 0,
+        criado_em   TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+    $pdo->exec("ALTER TABLE lembretes ADD COLUMN IF NOT EXISTS notificado INTEGER NOT NULL DEFAULT 0");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS salas (
+        id        SERIAL PRIMARY KEY,
+        dono_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nome      TEXT NOT NULL,
+        descricao TEXT NOT NULL DEFAULT '',
+        cor       TEXT NOT NULL DEFAULT '#4f46e5',
+        criado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sala_membros (
+        sala_id       INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        permissao     TEXT NOT NULL DEFAULT 'leitor',
+        status        TEXT NOT NULL DEFAULT 'aceito',
+        convidado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        notificado    INTEGER NOT NULL DEFAULT 0,
+        adicionado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        PRIMARY KEY (sala_id, usuario_id)
+    )");
+    $pdo->exec("ALTER TABLE sala_membros ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'aceito'");
+    $pdo->exec("ALTER TABLE sala_membros ADD COLUMN IF NOT EXISTS convidado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL");
+    $pdo->exec("ALTER TABLE sala_membros ADD COLUMN IF NOT EXISTS notificado INTEGER NOT NULL DEFAULT 0");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sala_quadro (
+        id             SERIAL PRIMARY KEY,
+        sala_id        INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        autor_id       INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        responsavel_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        titulo         TEXT NOT NULL,
+        descricao      TEXT NOT NULL DEFAULT '',
+        data_hora      TEXT NOT NULL DEFAULT '',
+        prioridade     TEXT NOT NULL DEFAULT 'normal',
+        status         TEXT NOT NULL DEFAULT 'fazer',
+        criado_em      TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS tokens_login (
+        id         SERIAL PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        expira_em  BIGINT NOT NULL
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sala_mensagens (
+        id         SERIAL PRIMARY KEY,
+        sala_id    INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        mensagem   TEXT NOT NULL,
+        tipo       TEXT NOT NULL DEFAULT 'chat',
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sala_leitura (
+        sala_id       INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        ultimo_id     INTEGER NOT NULL DEFAULT 0,
+        atualizado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        PRIMARY KEY (sala_id, usuario_id)
+    )");
+    $pdo->exec("ALTER TABLE sala_leitura ADD COLUMN IF NOT EXISTS atualizado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC);
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS nota_visualizacoes (
+        nota_id       INTEGER NOT NULL REFERENCES notas(id) ON DELETE CASCADE,
+        usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        visualizacoes INTEGER NOT NULL DEFAULT 1,
+        primeira_vez  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        ultimo_acesso TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        PRIMARY KEY (nota_id, usuario_id)
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sala_visualizacoes (
+        sala_id       INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        visualizacoes INTEGER NOT NULL DEFAULT 1,
+        primeira_vez  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        ultimo_acesso TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        PRIMARY KEY (sala_id, usuario_id)
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS perfil_post_visualizacoes (
+        post_id       INTEGER NOT NULL REFERENCES perfil_posts(id) ON DELETE CASCADE,
+        usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        visualizacoes INTEGER NOT NULL DEFAULT 1,
+        primeira_vez  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        ultimo_acesso TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
+        PRIMARY KEY (post_id, usuario_id)
+    )");
+
+    // Módulo Contábil (Tesouraria: lançamentos e gastos/receitas fixas)
+    $pdo->exec("CREATE TABLE IF NOT EXISTS contabil_fixos (
+        id                 SERIAL PRIMARY KEY,
+        usuario_id         INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        tipo               TEXT NOT NULL DEFAULT 'despesa',
+        categoria          TEXT NOT NULL DEFAULT 'Fixo',
+        descricao          TEXT NOT NULL,
+        valor              NUMERIC(12,2) NOT NULL DEFAULT 0,
+        dia_vencimento     INTEGER NOT NULL DEFAULT 5,
+        parcelas_total     INTEGER DEFAULT NULL,
+        parcelas_restantes INTEGER DEFAULT NULL,
+        ativo              INTEGER NOT NULL DEFAULT 1,
+        criado_em          TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+    $pdo->exec("ALTER TABLE contabil_fixos ADD COLUMN IF NOT EXISTS parcelas_total INTEGER DEFAULT NULL");
+    $pdo->exec("ALTER TABLE contabil_fixos ADD COLUMN IF NOT EXISTS parcelas_restantes INTEGER DEFAULT NULL");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS contabil_lancamentos (
+        id         SERIAL PRIMARY KEY,
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        tipo       TEXT NOT NULL DEFAULT 'despesa',
+        categoria  TEXT NOT NULL DEFAULT 'Outros',
+        descricao  TEXT NOT NULL,
+        valor      NUMERIC(12,2) NOT NULL DEFAULT 0,
+        data_ref   TEXT NOT NULL,
+        status     TEXT NOT NULL DEFAULT 'pago',
+        fixo_id    INTEGER REFERENCES contabil_fixos(id) ON DELETE SET NULL,
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    // Índices para acelerar consultas frequentes
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_pastas_usuario ON pastas(usuario_id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_notas_usuario_pasta ON notas(usuario_id, pasta_id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_nota_comp_usuario_status ON nota_compartilhamentos(usuario_id, status)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_amizades_amigo_status ON amizades(amigo_id, status)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_amizades_usuario_status ON amizades(usuario_id, status)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_lembretes_usuario_status_dt ON lembretes(usuario_id, concluido, data_hora)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_salas_dono ON salas(dono_id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_sala_membros_usuario_status ON sala_membros(usuario_id, status)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_sala_quadro_sala_status ON sala_quadro(sala_id, status)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_sala_mensagens_sala_id ON sala_mensagens(sala_id, id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_perfil_posts_usuario ON perfil_posts(usuario_id, id DESC)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_perfil_comentarios_post ON perfil_post_comentarios(post_id, id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_contabil_lanc_data ON contabil_lancamentos(data_ref)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_contabil_lanc_tipo_data ON contabil_lancamentos(tipo, data_ref)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_contabil_fixos_ativo ON contabil_fixos(ativo, dia_vencimento)");
+
+    @file_put_contents($schemaMarker, (string) time());
+}
 
 // ===== Hierarquia de cargos e limites =====
 // Nível maior = mais permissões. null = ilimitado.
@@ -105,6 +324,7 @@ define('CARGOS', [
         'max_salas'           => 0,
         'personalizar_perfil' => false,
         'painel_admin'        => false,
+        'acesso_contabil'     => false,
         'descricao'           => 'Até 3 notas na raiz e 3 lembretes. Sem pastas nem personalização.',
     ],
     'usuario' => [
@@ -117,6 +337,7 @@ define('CARGOS', [
         'max_salas'           => 2,
         'personalizar_perfil' => true,
         'painel_admin'        => false,
+        'acesso_contabil'     => false,
         'descricao'           => 'Até 15 notas, 3 pastas, 15 lembretes e perfil personalizável.',
     ],
     'vip' => [
@@ -129,6 +350,7 @@ define('CARGOS', [
         'max_salas'           => 10,
         'personalizar_perfil' => true,
         'painel_admin'        => false,
+        'acesso_contabil'     => false,
         'descricao'           => 'Até 100 notas, 20 pastas, 100 lembretes e personalização completa.',
     ],
     'moderador' => [
@@ -141,7 +363,21 @@ define('CARGOS', [
         'max_salas'           => null,
         'personalizar_perfil' => true,
         'painel_admin'        => false,
+        'acesso_contabil'     => false,
         'descricao'           => 'Usuário com notas, pastas, lembretes e salas ilimitados.',
+    ],
+    'tesoureiro' => [
+        'nivel'               => 4,
+        'nome'                => 'Tesoureiro',
+        'icone'               => '💰',
+        'max_notas'           => null,
+        'max_pastas'          => null,
+        'max_lembretes'       => null,
+        'max_salas'           => null,
+        'personalizar_perfil' => true,
+        'painel_admin'        => false,
+        'acesso_contabil'     => true,
+        'descricao'           => 'Gerencia o módulo Contábil (gráficos, fluxo de caixa, cálculos e gastos fixos) com recursos ilimitados.',
     ],
     'admin' => [
         'nivel'               => 5,
@@ -153,76 +389,10 @@ define('CARGOS', [
         'max_salas'           => null,
         'personalizar_perfil' => true,
         'painel_admin'        => true,
-        'descricao'           => 'Acesso total e ilimitado ao sistema e a todos os cargos.',
+        'acesso_contabil'     => true,
+        'descricao'           => 'Acesso total e ilimitado ao sistema, contabilidade e a todos os cargos.',
     ],
 ]);
-
-// Pastas das anotações (pai_id NULL = pasta raiz)
-$pdo->exec("CREATE TABLE IF NOT EXISTS pastas (
-    id         SERIAL PRIMARY KEY,
-    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    nome       TEXT NOT NULL,
-    pai_id     INTEGER REFERENCES pastas(id) ON DELETE SET NULL
-)");
-
-$pdo->exec("CREATE TABLE IF NOT EXISTS notas (
-    id            SERIAL PRIMARY KEY,
-    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    pasta_id      INTEGER REFERENCES pastas(id) ON DELETE SET NULL,
-    titulo        TEXT NOT NULL DEFAULT '',
-    conteudo      TEXT NOT NULL DEFAULT '',
-    criado_em     TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    atualizado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
-)");
-
-$pdo->exec("ALTER TABLE notas ADD COLUMN IF NOT EXISTS pasta_id INTEGER REFERENCES pastas(id) ON DELETE SET NULL");
-
-// Compartilhamento de anotações e textos via convite do proprietário
-$pdo->exec("CREATE TABLE IF NOT EXISTS nota_compartilhamentos (
-    nota_id       INTEGER NOT NULL REFERENCES notas(id) ON DELETE CASCADE,
-    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    permissao     TEXT NOT NULL DEFAULT 'leitor', -- leitor | editor
-    status        TEXT NOT NULL DEFAULT 'pendente', -- pendente | aceito
-    convidado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
-    notificado    INTEGER NOT NULL DEFAULT 0,
-    criado_em     TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    PRIMARY KEY (nota_id, usuario_id)
-)");
-
-// Lista de amigos (convites e amizades aceitas)
-$pdo->exec("CREATE TABLE IF NOT EXISTS amizades (
-    id         SERIAL PRIMARY KEY,
-    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    amigo_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    status     TEXT NOT NULL DEFAULT 'pendente', -- pendente | aceito
-    notificado INTEGER NOT NULL DEFAULT 0,
-    criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    UNIQUE(usuario_id, amigo_id)
-)");
-
-// Feed de posts no perfil do usuário (likes e comentários)
-$pdo->exec("CREATE TABLE IF NOT EXISTS perfil_posts (
-    id         SERIAL PRIMARY KEY,
-    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    conteudo   TEXT NOT NULL,
-    imagem     TEXT NOT NULL DEFAULT '',
-    criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
-)");
-
-$pdo->exec("CREATE TABLE IF NOT EXISTS perfil_post_likes (
-    post_id    INTEGER NOT NULL REFERENCES perfil_posts(id) ON DELETE CASCADE,
-    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    PRIMARY KEY (post_id, usuario_id)
-)");
-
-$pdo->exec("CREATE TABLE IF NOT EXISTS perfil_post_comentarios (
-    id         SERIAL PRIMARY KEY,
-    post_id    INTEGER NOT NULL REFERENCES perfil_posts(id) ON DELETE CASCADE,
-    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    conteudo   TEXT NOT NULL,
-    criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
-)");
 
 define('PERMISSOES_NOTA', [
     'leitor' => [
@@ -236,117 +406,6 @@ define('PERMISSOES_NOTA', [
         'desc'  => 'Pode visualizar e editar o título e o texto da anotação.',
     ],
 ]);
-
-// Lembretes (podem ou não estar vinculados a uma anotação)
-$pdo->exec("CREATE TABLE IF NOT EXISTS lembretes (
-    id          SERIAL PRIMARY KEY,
-    usuario_id  INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    nota_id     INTEGER REFERENCES notas(id) ON DELETE SET NULL,
-    titulo      TEXT NOT NULL,
-    descricao   TEXT NOT NULL DEFAULT '',
-    data_hora   TEXT NOT NULL,
-    prioridade  TEXT NOT NULL DEFAULT 'normal',
-    concluido   INTEGER NOT NULL DEFAULT 0,
-    notificado  INTEGER NOT NULL DEFAULT 0,
-    criado_em   TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
-)");
-
-$pdo->exec("ALTER TABLE lembretes ADD COLUMN IF NOT EXISTS notificado INTEGER NOT NULL DEFAULT 0");
-
-// ===== Salas de trabalho compartilhadas =====
-$pdo->exec("CREATE TABLE IF NOT EXISTS salas (
-    id        SERIAL PRIMARY KEY,
-    dono_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    nome      TEXT NOT NULL,
-    descricao TEXT NOT NULL DEFAULT '',
-    cor       TEXT NOT NULL DEFAULT '#4f46e5',
-    criado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
-)");
-
-$pdo->exec("CREATE TABLE IF NOT EXISTS sala_membros (
-    sala_id       INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
-    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    permissao     TEXT NOT NULL DEFAULT 'leitor',
-    status        TEXT NOT NULL DEFAULT 'aceito',
-    convidado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
-    notificado    INTEGER NOT NULL DEFAULT 0,
-    adicionado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    PRIMARY KEY (sala_id, usuario_id)
-)");
-
-// Status do convite: 'pendente' até o convidado aceitar ('aceito')
-$pdo->exec("ALTER TABLE sala_membros ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'aceito'");
-$pdo->exec("ALTER TABLE sala_membros ADD COLUMN IF NOT EXISTS convidado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL");
-$pdo->exec("ALTER TABLE sala_membros ADD COLUMN IF NOT EXISTS notificado INTEGER NOT NULL DEFAULT 0");
-
-$pdo->exec("CREATE TABLE IF NOT EXISTS sala_quadro (
-    id             SERIAL PRIMARY KEY,
-    sala_id        INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
-    autor_id       INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    responsavel_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
-    titulo         TEXT NOT NULL,
-    descricao      TEXT NOT NULL DEFAULT '',
-    data_hora      TEXT NOT NULL DEFAULT '',
-    prioridade     TEXT NOT NULL DEFAULT 'normal',
-    status         TEXT NOT NULL DEFAULT 'fazer',
-    criado_em      TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
-)");
-
-// Tokens persistentes para "Manter conectado"
-$pdo->exec("CREATE TABLE IF NOT EXISTS tokens_login (
-    id         SERIAL PRIMARY KEY,
-    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    token_hash TEXT NOT NULL UNIQUE,
-    expira_em  BIGINT NOT NULL
-)");
-
-// Chat em tempo real e registro de atualizações nas salas
-$pdo->exec("CREATE TABLE IF NOT EXISTS sala_mensagens (
-    id         SERIAL PRIMARY KEY,
-    sala_id    INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
-    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    mensagem   TEXT NOT NULL,
-    tipo       TEXT NOT NULL DEFAULT 'chat', -- chat | evento
-    criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
-)");
-
-$pdo->exec("CREATE TABLE IF NOT EXISTS sala_leitura (
-    sala_id       INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
-    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    ultimo_id     INTEGER NOT NULL DEFAULT 0,
-    atualizado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    PRIMARY KEY (sala_id, usuario_id)
-)");
-
-$pdo->exec("ALTER TABLE sala_leitura ADD COLUMN IF NOT EXISTS atualizado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC);
-
-// Visualizações (quem viu) em anotações, salas e posts do feed
-$pdo->exec("CREATE TABLE IF NOT EXISTS nota_visualizacoes (
-    nota_id       INTEGER NOT NULL REFERENCES notas(id) ON DELETE CASCADE,
-    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    visualizacoes INTEGER NOT NULL DEFAULT 1,
-    primeira_vez  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    ultimo_acesso TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    PRIMARY KEY (nota_id, usuario_id)
-)");
-
-$pdo->exec("CREATE TABLE IF NOT EXISTS sala_visualizacoes (
-    sala_id       INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
-    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    visualizacoes INTEGER NOT NULL DEFAULT 1,
-    primeira_vez  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    ultimo_acesso TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    PRIMARY KEY (sala_id, usuario_id)
-)");
-
-$pdo->exec("CREATE TABLE IF NOT EXISTS perfil_post_visualizacoes (
-    post_id       INTEGER NOT NULL REFERENCES perfil_posts(id) ON DELETE CASCADE,
-    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    visualizacoes INTEGER NOT NULL DEFAULT 1,
-    primeira_vez  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    ultimo_acesso TEXT NOT NULL DEFAULT " . PG_NOW_UTC . ",
-    PRIMARY KEY (post_id, usuario_id)
-)");
 
 function registrar_evento_sala($salaId, $usuarioId, $texto) {
     global $pdo;
@@ -458,12 +517,24 @@ define('ONLINE_JANELA_SEGUNDOS', 90);
 
 function registrar_presenca($usuarioId) {
     global $pdo;
+    $uid = (int) $usuarioId;
+    $agora = time();
+    if (
+        isset($_SESSION['presenca_uid'], $_SESSION['presenca_ts'])
+        && (int) $_SESSION['presenca_uid'] === $uid
+        && ($agora - (int) $_SESSION['presenca_ts']) < 25
+    ) {
+        return;
+    }
     $pdo->prepare("UPDATE usuarios SET ultimo_acesso = " . PG_NOW_UTC . ", status_online = 1 WHERE id = ?")
-        ->execute([(int) $usuarioId]);
+        ->execute([$uid]);
+    $_SESSION['presenca_uid'] = $uid;
+    $_SESSION['presenca_ts']  = $agora;
 }
 
 function marcar_offline($usuarioId) {
     global $pdo;
+    unset($_SESSION['presenca_uid'], $_SESSION['presenca_ts']);
     $pdo->prepare("UPDATE usuarios SET ultimo_acesso = " . PG_NOW_UTC . ", status_online = 0 WHERE id = ?")
         ->execute([(int) $usuarioId]);
 }
@@ -534,7 +605,7 @@ function status_presenca($ultimoAcesso, $statusOnline = 1) {
 function listar_amigos($usuarioId) {
     global $pdo;
     $uid = (int) $usuarioId;
-    $s = $pdo->prepare("SELECT u.id, u.nome, u.email, u.bio, u.cor, u.foto, u.cargo, u.admin,
+    $s = $pdo->prepare("SELECT u.id, u.nome, u.email, u.bio, u.cor, u.foto, u.cargo, u.cargos, u.admin,
                                u.ultimo_acesso, u.status_online, a.id AS amizade_id, a.criado_em AS amigos_desde
                         FROM amizades a
                         JOIN usuarios u ON u.id = CASE WHEN a.usuario_id = ? THEN a.amigo_id ELSE a.usuario_id END
@@ -568,47 +639,127 @@ function selo_permissao_nota($perm) {
     return '<span class="selo papel-' . e($p) . '">' . $info['icone'] . ' ' . e($info['nome']) . '</span>';
 }
 
-// ===== Funções de cargo e permissão =====
+// ===== Funções de cargo e permissão (suporta múltiplos cargos por usuário) =====
 
 function cargo_valido($cargo) {
     return isset(CARGOS[$cargo]) ? $cargo : 'usuario';
 }
 
-function cargo_usuario($usuario) {
-    if (!empty($usuario['cargo']) && isset(CARGOS[$usuario['cargo']])) {
-        return $usuario['cargo'];
+function normalizar_cargos($lista) {
+    if (!is_array($lista)) {
+        $lista = explode(',', (string) $lista);
     }
-    return !empty($usuario['admin']) ? 'admin' : 'usuario';
+    $validos = [];
+    foreach ($lista as $item) {
+        $c = trim((string) $item);
+        if ($c !== '' && isset(CARGOS[$c]) && !in_array($c, $validos, true)) {
+            $validos[] = $c;
+        }
+    }
+    if (!$validos) {
+        $validos = ['usuario'];
+    }
+    usort($validos, function ($a, $b) {
+        $d = CARGOS[$b]['nivel'] <=> CARGOS[$a]['nivel'];
+        return $d !== 0 ? $d : strcmp($a, $b);
+    });
+    return [
+        'lista'  => $validos,
+        'cargo'  => $validos[0],
+        'cargos' => implode(',', $validos),
+        'admin'  => in_array('admin', $validos, true) ? 1 : 0,
+    ];
+}
+
+function cargos_usuario($usuario) {
+    $lista = [];
+    if (!empty($usuario['cargos'])) {
+        foreach (explode(',', (string) $usuario['cargos']) as $c) {
+            $c = trim($c);
+            if ($c !== '' && isset(CARGOS[$c]) && !in_array($c, $lista, true)) {
+                $lista[] = $c;
+            }
+        }
+    }
+    if (!empty($usuario['cargo']) && isset(CARGOS[$usuario['cargo']]) && !in_array($usuario['cargo'], $lista, true)) {
+        $lista[] = $usuario['cargo'];
+    }
+    if (!empty($usuario['admin']) && !in_array('admin', $lista, true)) {
+        $lista[] = 'admin';
+    }
+    if (!$lista) {
+        $lista = ['usuario'];
+    }
+    usort($lista, function ($a, $b) {
+        $d = CARGOS[$b]['nivel'] <=> CARGOS[$a]['nivel'];
+        return $d !== 0 ? $d : strcmp($a, $b);
+    });
+    return $lista;
+}
+
+function cargo_usuario($usuario) {
+    $lista = cargos_usuario($usuario);
+    return $lista[0];
+}
+
+function tem_cargo($usuario, $cargo) {
+    return in_array($cargo, cargos_usuario($usuario), true);
 }
 
 function cargo_info($cargo) {
+    if (is_array($cargo)) {
+        return limites_usuario($cargo);
+    }
     return CARGOS[cargo_valido($cargo)];
 }
 
+// Combina limites de todos os cargos do usuário (pega o maior limite / ilimitado)
+function limites_usuario($usuario) {
+    $lista = cargos_usuario($usuario);
+    $principal = CARGOS[$lista[0]];
+    $res = $principal;
+    foreach ($lista as $c) {
+        $ci = CARGOS[$c];
+        if ($ci['nivel'] > $res['nivel']) $res['nivel'] = $ci['nivel'];
+        foreach (['max_notas', 'max_pastas', 'max_lembretes', 'max_salas'] as $campo) {
+            if ($res[$campo] === null || $ci[$campo] === null) {
+                $res[$campo] = null;
+            } else {
+                $res[$campo] = max((int) $res[$campo], (int) $ci[$campo]);
+            }
+        }
+        foreach (['personalizar_perfil', 'painel_admin', 'acesso_contabil'] as $perm) {
+            if (!empty($ci[$perm])) $res[$perm] = true;
+        }
+    }
+    return $res;
+}
+
 function nivel_usuario($usuario) {
-    return cargo_info(cargo_usuario($usuario))['nivel'];
+    return limites_usuario($usuario)['nivel'];
 }
 
 function pode($usuario, $permissao) {
-    $info = cargo_info(cargo_usuario($usuario));
-    return !empty($info[$permissao]);
+    foreach (cargos_usuario($usuario) as $c) {
+        if (!empty(CARGOS[$c][$permissao])) return true;
+    }
+    return false;
 }
 
-// Um admin gerencia qualquer outro usuário; moderador só gerencia níveis abaixo do seu
+// Um admin gerencia qualquer outro usuário; outros com painel_admin só gerenciam níveis abaixo do seu
 function pode_gerenciar($ator, $alvo) {
     if ((int) $ator['id'] === (int) $alvo['id']) return false;
-    $cargoAtor = cargo_usuario($ator);
-    if ($cargoAtor === 'admin') return true;
+    if (tem_cargo($ator, 'admin')) return true;
     return pode($ator, 'painel_admin') && nivel_usuario($ator) > nivel_usuario($alvo);
 }
 
 // Cargos que o ator pode atribuir a outros usuários
 function cargos_atribuiveis($ator) {
-    $cargoAtor = cargo_usuario($ator);
+    $ehAdmin = tem_cargo($ator, 'admin');
     $nivelAtor = nivel_usuario($ator);
     $lista = [];
     foreach (CARGOS as $chave => $info) {
-        if ($cargoAtor === 'admin' || $info['nivel'] < $nivelAtor) {
+        if ($ehAdmin || $info['nivel'] < $nivelAtor) {
             $lista[$chave] = $info;
         }
     }
@@ -616,9 +767,21 @@ function cargos_atribuiveis($ator) {
 }
 
 function selo_cargo($cargo) {
+    if (is_array($cargo)) {
+        return selos_cargos($cargo);
+    }
     $c = cargo_valido($cargo);
     $info = CARGOS[$c];
     return '<span class="selo cargo-' . e($c) . '">' . $info['icone'] . ' ' . e($info['nome']) . '</span>';
+}
+
+function selos_cargos($usuario) {
+    $html = '';
+    foreach (cargos_usuario($usuario) as $c) {
+        $info = CARGOS[$c];
+        $html .= '<span class="selo cargo-' . e($c) . '">' . $info['icone'] . ' ' . e($info['nome']) . '</span>';
+    }
+    return '<span class="selos-cargos">' . $html . '</span>';
 }
 
 function texto_limite($atual, $max) {

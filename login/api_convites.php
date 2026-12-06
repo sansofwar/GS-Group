@@ -230,10 +230,38 @@ foreach ($sL->fetchAll() as $l) {
     ];
 }
 
+// Mensagens não lidas nas salas do usuário (agrupadas por sala)
+$sMS = $pdo->prepare("SELECT s.id AS sala_id, s.nome AS sala_nome, s.cor AS sala_cor,
+                             COUNT(m.id) AS qtd, MAX(m.id) AS ultimo_msg_id
+                      FROM sala_mensagens m
+                      JOIN salas s ON s.id = m.sala_id
+                      LEFT JOIN sala_leitura l ON l.sala_id = m.sala_id AND l.usuario_id = ?
+                      WHERE m.usuario_id <> ?
+                        AND m.tipo = 'chat'
+                        AND (s.dono_id = ? OR EXISTS (SELECT 1 FROM sala_membros sm WHERE sm.sala_id = s.id AND sm.usuario_id = ? AND sm.status = 'aceito'))
+                        AND m.id > COALESCE(l.ultimo_id, 0)
+                      GROUP BY s.id, s.nome, s.cor
+                      ORDER BY MAX(m.id) DESC
+                      LIMIT 8");
+$sMS->execute([$uid, $uid, $uid, $uid]);
+$mensagensSalas = [];
+$totalMsgsSalas = 0;
+foreach ($sMS->fetchAll() as $ms) {
+    $qtdMs = (int) $ms['qtd'];
+    $totalMsgsSalas += $qtdMs;
+    $mensagensSalas[] = [
+        'sala_id'   => (int) $ms['sala_id'],
+        'sala_nome' => $ms['sala_nome'],
+        'sala_cor'  => cor_valida($ms['sala_cor']),
+        'qtd'       => $qtdMs,
+    ];
+}
+
 echo json_encode([
     'convites'         => $convites,
     'convites_notas'   => $convitesNotas,
     'convites_amizade' => $convitesAmizade,
     'lembretes'        => $lembretes,
-    'total'            => count($convites) + count($convitesNotas) + count($convitesAmizade) + count($lembretes),
+    'mensagens_salas'  => $mensagensSalas,
+    'total'            => count($convites) + count($convitesNotas) + count($convitesAmizade) + count($lembretes) + count($mensagensSalas),
 ], JSON_UNESCAPED_UNICODE);

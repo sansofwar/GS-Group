@@ -3,9 +3,11 @@
     var swReg = null;
     var timer = null;
     var instalacaoEvento = null;
+    var verificandoEmCurso = false;
+    var audioCtx = null;
 
-    if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').then(function (reg) {
+    if ('serviceWorker' in navigator && !window.gsNotif) {
+        navigator.serviceWorker.register('sw.js').then(function (reg) {
             swReg = reg;
         }).catch(function () {});
     }
@@ -27,7 +29,9 @@
         try {
             var Ctx = window.AudioContext || window.webkitAudioContext;
             if (!Ctx) return;
-            var ctx = new Ctx();
+            if (!audioCtx) audioCtx = new Ctx();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            var ctx = audioCtx;
             var osc = ctx.createOscillator();
             var gain = ctx.createGain();
             osc.type = 'sine';
@@ -42,24 +46,80 @@
         } catch (e) {}
     }
 
+    function obterToastStack() {
+        var stack = document.getElementById('gs-toast-stack');
+        if (!stack) {
+            stack = document.createElement('div');
+            stack.id = 'gs-toast-stack';
+            stack.className = 'gs-toast-stack';
+            stack.setAttribute('aria-live', 'polite');
+            document.body.appendChild(stack);
+        }
+        return stack;
+    }
+
+    function mostrarToast(titulo, corpo, url) {
+        if (!document.body) return;
+        var stack = obterToastStack();
+        var item = document.createElement('div');
+        item.className = 'gs-toast';
+        item.innerHTML = '<div class="gs-toast-corpo">'
+            + '<div class="gs-toast-titulo">' + esc(titulo) + '</div>'
+            + (corpo ? '<div class="gs-toast-msg">' + esc(corpo) + '</div>' : '')
+            + '</div>'
+            + '<button type="button" class="gs-toast-fechar" title="Fechar">✕</button>';
+
+        function remover() {
+            if (item.parentNode) item.parentNode.removeChild(item);
+        }
+
+        item.querySelector('.gs-toast-fechar').addEventListener('click', function (e) {
+            e.stopPropagation();
+            remover();
+        });
+        item.addEventListener('click', function () {
+            remover();
+            if (url) location.href = url;
+        });
+
+        stack.appendChild(item);
+        setTimeout(remover, 7000);
+    }
+
     function mostrarNotificacao(titulo, corpo, url, tag) {
+        tocarSom();
+        mostrarToast(titulo, corpo, url);
+
+        // No App Desktop (Electron), usa notificação nativa do processo principal
+        if (window.gsNotif && typeof window.gsNotif.mostrar === 'function') {
+            try {
+                window.gsNotif.mostrar({
+                    titulo: titulo,
+                    corpo: corpo || '',
+                    url: url || 'lembretes.php'
+                });
+                return;
+            } catch (e) {}
+        }
+
         if (!('Notification' in window) || Notification.permission !== 'granted') return;
         var opcoes = {
             body: corpo,
-            icon: '/icon.svg',
-            badge: '/icon.svg',
+            icon: 'icon.svg',
+            badge: 'icon.svg',
             tag: tag || 'gs-group',
-            data: { url: url || '/lembretes.php' }
+            data: { url: url || 'lembretes.php' }
         };
-        tocarSom();
-        if (swReg && swReg.showNotification) {
-            swReg.showNotification(titulo, opcoes);
-        } else {
+        try {
             var n = new Notification(titulo, opcoes);
             n.onclick = function () {
                 window.focus();
                 if (url) location.href = url;
             };
+        } catch (err) {
+            if (swReg && swReg.showNotification) {
+                swReg.showNotification(titulo, opcoes).catch(function () {});
+            }
         }
     }
 
@@ -70,10 +130,21 @@
         var pcEstado  = document.getElementById('notif-pc-estado');
         var pcBtn     = document.getElementById('notif-pc-btn');
 
+        if (window.gsNotif && typeof window.gsNotif.mostrar === 'function') {
+            if (statusTxt) statusTxt.innerHTML = '<strong>Notificações nativas do App Desktop ativadas!</strong> Você será avisado automaticamente quando um lembrete vencer ou receber um convite.';
+            if (btnAtivar) btnAtivar.hidden = true;
+            if (btnTestar) btnTestar.hidden = false;
+            if (pcEstado) pcEstado.textContent = '🔔 Alertas nativos ativos';
+            if (pcBtn) { pcBtn.textContent = 'Testar'; pcBtn.hidden = false; }
+            return;
+        }
+
         if (!('Notification' in window)) {
-            if (statusTxt) statusTxt.textContent = 'Seu navegador não suporta notificações do sistema.';
-            if (pcEstado) pcEstado.textContent = 'PC: sem suporte';
-            if (pcBtn) pcBtn.hidden = true;
+            if (statusTxt) statusTxt.innerHTML = 'Alertas visuais dentro do app estão ativos. (Notificações nativas exigem HTTPS ou App Desktop.)';
+            if (btnAtivar) btnAtivar.hidden = true;
+            if (btnTestar) btnTestar.hidden = false;
+            if (pcEstado) pcEstado.textContent = '🔔 Alertas no app ativos';
+            if (pcBtn) { pcBtn.textContent = 'Testar'; pcBtn.hidden = false; }
             return;
         }
 
@@ -107,14 +178,16 @@
         badge.hidden = total <= 0;
     }
 
-    function carregarCentral() {
+    function carregarCentral(forcarRender) {
+        var drawer = document.getElementById('notif-drawer');
         var corpo = document.getElementById('notif-drawer-corpo');
-        return fetch('/api_convites.php', { credentials: 'same-origin' })
+        var aberto = drawer && drawer.classList.contains('aberto');
+        return fetch('api_convites.php', { credentials: 'same-origin' })
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (d) {
                 if (!d) return;
                 atualizarBadge(d.total || 0);
-                if (!corpo) return;
+                if (!corpo || (!aberto && !forcarRender)) return;
 
                 var html = '';
 
@@ -173,10 +246,21 @@
                     html += '</div>';
                 }
 
+                if (d.mensagens_salas && d.mensagens_salas.length) {
+                    html += '<div class="notif-secao"><p class="notif-secao-tit">💬 Mensagens não lidas nas salas (' + d.mensagens_salas.length + ')</p>';
+                    d.mensagens_salas.forEach(function (ms) {
+                        html += '<a class="notif-lemb" href="salas.php?sala=' + ms.sala_id + '&amp;aba=chat">'
+                              +   '<span><span class="sala-dot" style="display:inline-block;margin-right:6px;background:' + esc(ms.sala_cor) + '"></span>' + esc(ms.sala_nome) + '</span>'
+                              +   '<small>' + ms.qtd + (ms.qtd === 1 ? ' nova' : ' novas') + '</small>'
+                              + '</a>';
+                    });
+                    html += '</div>';
+                }
+
                 if (d.lembretes && d.lembretes.length) {
                     html += '<div class="notif-secao"><p class="notif-secao-tit">⏰ Lembretes de hoje / atrasados (' + d.lembretes.length + ')</p>';
                     d.lembretes.forEach(function (l) {
-                        html += '<a class="notif-lemb' + (l.atrasado ? ' atrasado' : '') + '" href="/lembretes.php">'
+                        html += '<a class="notif-lemb' + (l.atrasado ? ' atrasado' : '') + '" href="lembretes.php">'
                               +   '<span>' + esc(l.titulo) + '</span>'
                               +   '<small>' + (l.atrasado ? '⚠️ ' : '🕒 ') + esc(l.hora) + '</small>'
                               + '</a>';
@@ -206,7 +290,7 @@
 
         if (cardEl) cardEl.style.opacity = '.5';
 
-        fetch('/api_convites.php', { method: 'POST', credentials: 'same-origin', body: body })
+        fetch('api_convites.php', { method: 'POST', credentials: 'same-origin', body: body })
             .then(function (r) { return r.json(); })
             .then(function (res) {
                 if (res && res.ok) {
@@ -214,15 +298,15 @@
                         cardEl.style.opacity = '1';
                         var linkHtml = '';
                         if (res.tipo === 'nota') {
-                            linkHtml = '<a class="botao" href="/anotacoes.php?nota=' + res.nota_id + '" style="padding:7px 12px;font-size:.84rem;margin-top:6px">Abrir anotação →</a>';
+                            linkHtml = '<a class="botao" href="anotacoes.php?nota=' + res.nota_id + '" style="padding:7px 12px;font-size:.84rem;margin-top:6px">Abrir anotação →</a>';
                         } else if (res.tipo === 'amizade') {
-                            linkHtml = '<a class="botao" href="/amigos.php" style="padding:7px 12px;font-size:.84rem;margin-top:6px">Ver amigos →</a>';
+                            linkHtml = '<a class="botao" href="amigos.php" style="padding:7px 12px;font-size:.84rem;margin-top:6px">Ver amigos →</a>';
                         } else {
-                            linkHtml = '<a class="botao" href="/salas.php?sala=' + res.sala_id + '" style="padding:7px 12px;font-size:.84rem;margin-top:6px">Abrir sala →</a>';
+                            linkHtml = '<a class="botao" href="salas.php?sala=' + res.sala_id + '" style="padding:7px 12px;font-size:.84rem;margin-top:6px">Abrir sala →</a>';
                         }
                         cardEl.innerHTML = '<p style="font-size:.88rem;color:var(--ok-txt);font-weight:600">✔ ' + esc(res.mensagem) + '</p>' + linkHtml;
                         // Atualiza contador sem apagar a mensagem de sucesso imediatamente
-                        fetch('/api_convites.php', { credentials: 'same-origin' })
+                        fetch('api_convites.php', { credentials: 'same-origin' })
                             .then(function (r) { return r.ok ? r.json() : null; })
                             .then(function (d) { if (d) atualizarBadge(d.total || 0); });
                     } else {
@@ -244,14 +328,17 @@
         drawer.classList.toggle('aberto', aberto);
         if (overlay) overlay.hidden = !aberto;
         if (btn) btn.setAttribute('aria-expanded', aberto ? 'true' : 'false');
-        if (aberto) carregarCentral();
+        if (aberto) carregarCentral(true);
     }
 
-    // ===== Monitor de notificações nativas no computador =====
-    function verificar() {
-        carregarCentral();
-        if (!('Notification' in window) || Notification.permission !== 'granted') return;
-        fetch('/api_notificacoes.php', { credentials: 'same-origin' })
+    // ===== Monitor de notificações nativas e dentro do app =====
+    function verificar(forcar) {
+        if (verificandoEmCurso) return;
+        // Em abas ocultas do navegador (fora do App Desktop), pausa o polling até voltar à aba
+        if (!forcar && document.hidden && !window.gsNotif) return;
+        verificandoEmCurso = true;
+        carregarCentral(false);
+        fetch('api_notificacoes.php', { credentials: 'same-origin' })
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (dados) {
                 if (!dados) return;
@@ -266,20 +353,28 @@
                         ids.push(l.id);
                         var corpo = l.descricao ? l.descricao : ('Horário: ' + l.data_hora);
                         if (l.nota_titulo) corpo += '\n📄 Nota: ' + l.nota_titulo;
-                        var url = l.nota_id ? ('/anotacoes.php?nota=' + l.nota_id) : '/lembretes.php';
+                        var url = l.nota_id ? ('anotacoes.php?nota=' + l.nota_id) : 'lembretes.php';
                         mostrarNotificacao('⏰ GS Group · ' + l.titulo, corpo, url, 'lembrete-' + l.id);
                     });
                 }
 
                 if (dados.salas && dados.salas.length) {
+                    var paramsAtuais = new URLSearchParams(location.search);
+                    var naSalaChat = location.pathname.indexOf('salas.php') !== -1 && paramsAtuais.get('aba') === 'chat';
+                    var salaAbertaId = naSalaChat ? parseInt(paramsAtuais.get('sala') || '0', 10) : 0;
+
                     dados.salas.forEach(function (m) {
                         salasMarc.push(m.sala_id + ':' + m.id);
-                        var icone = m.tipo === 'evento' ? '⚡ ' : '💬 ';
+                        // Não dispara alerta se o usuário já estiver com o chat dessa mesma sala aberto e visível
+                        if (naSalaChat && !document.hidden && salaAbertaId === parseInt(m.sala_id, 10)) return;
+                        var tituloSala = m.mencionado
+                            ? ('🔔 ' + m.autor_nome + ' marcou você em ' + m.sala_nome)
+                            : ((m.tipo === 'evento' ? '⚡ ' : '💬 ') + m.sala_nome);
                         var corpo = m.tipo === 'evento'
                             ? (m.autor_nome + ' ' + m.mensagem)
                             : (m.autor_nome + ': ' + m.mensagem);
-                        var url = '/salas.php?sala=' + m.sala_id + (m.tipo === 'chat' ? '&aba=chat' : '');
-                        mostrarNotificacao(icone + m.sala_nome, corpo, url, 'sala-' + m.id);
+                        var url = 'salas.php?sala=' + m.sala_id + (m.tipo === 'chat' ? '&aba=chat' : '');
+                        mostrarNotificacao(tituloSala, corpo, url, 'sala-' + m.id);
                     });
                 }
 
@@ -289,7 +384,7 @@
                         mostrarNotificacao(
                             '✉️ Convite · ' + c.sala_nome,
                             c.remetente + ' convidou você para esta sala. Abra o sino 🔔 para aceitar ou recusar.',
-                            '/salas.php',
+                            'salas.php',
                             'convite-' + c.sala_id
                         );
                     });
@@ -301,7 +396,7 @@
                         mostrarNotificacao(
                             '📄 Anotação compartilhada · ' + (n.nota_titulo || 'Sem título'),
                             n.remetente + ' convidou você para acessar esta anotação. Abra o sino 🔔 para aceitar ou recusar.',
-                            '/anotacoes.php',
+                            'anotacoes.php',
                             'convite-nota-' + n.nota_id
                         );
                     });
@@ -313,7 +408,7 @@
                         mostrarNotificacao(
                             '👥 Pedido de amizade · ' + a.remetente,
                             a.remetente + ' quer adicionar você como amigo. Abra o sino 🔔 ou a página Amigos.',
-                            '/amigos.php',
+                            'amigos.php',
                             'convite-amizade-' + a.amizade_id
                         );
                     });
@@ -326,33 +421,43 @@
                     if (convMarc.length) body.set('convites', convMarc.join(','));
                     if (convNotasMarc.length) body.set('convites_notas', convNotasMarc.join(','));
                     if (convAmMarc.length) body.set('convites_amizade', convAmMarc.join(','));
-                    fetch('/api_notificacoes.php', { method: 'POST', credentials: 'same-origin', body: body });
+                    fetch('api_notificacoes.php', { method: 'POST', credentials: 'same-origin', body: body });
                 }
             })
-            .catch(function () {});
+            .catch(function () {})
+            .finally(function () { verificandoEmCurso = false; });
     }
 
     function iniciarMonitoramento() {
         if (timer) clearInterval(timer);
-        verificar();
-        timer = setInterval(verificar, 15000);
+        verificar(true);
+        timer = setInterval(function () { verificar(false); }, 20000);
     }
 
     function ativar() {
-        if (!('Notification' in window)) return;
+        if (window.gsNotif && typeof window.gsNotif.mostrar === 'function') {
+            testar();
+            return;
+        }
+        if (!('Notification' in window)) {
+            testar();
+            return;
+        }
         Notification.requestPermission().then(function (perm) {
             atualizarUI();
             if (perm === 'granted') {
-                mostrarNotificacao('✦ GS Group', 'Notificações no computador ativadas com sucesso!', '/lembretes.php', 'gs-ativado');
+                mostrarNotificacao('✦ GS Group', 'Notificações no computador ativadas com sucesso!', 'lembretes.php', 'gs-ativado');
                 iniciarMonitoramento();
             }
         });
     }
 
     function testar() {
-        if (!('Notification' in window)) return;
-        if (Notification.permission !== 'granted') { ativar(); return; }
-        mostrarNotificacao('⏰ GS Group · Teste de notificação', 'Tudo certo! Seus lembretes e convites aparecerão aqui no computador.', '/lembretes.php', 'gs-teste-' + Date.now());
+        if (!window.gsNotif && ('Notification' in window) && Notification.permission === 'default') {
+            ativar();
+            return;
+        }
+        mostrarNotificacao('⏰ GS Group · Teste de notificação', 'Tudo certo! Seus lembretes e convites aparecerão aqui.', 'lembretes.php', 'gs-teste-' + Date.now());
     }
 
     function instalar() {
@@ -382,7 +487,7 @@
 
         var pcBtn = document.getElementById('notif-pc-btn');
         if (pcBtn) pcBtn.addEventListener('click', function () {
-            if (Notification.permission === 'granted') testar();
+            if (window.gsNotif || !('Notification' in window) || Notification.permission === 'granted') testar();
             else ativar();
         });
 
@@ -409,7 +514,7 @@
         if (btnInst) btnInst.addEventListener('click', instalar);
 
         document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) verificar();
+            if (!document.hidden) verificar(true);
         });
 
         // ===== Botão de seleção de servidor (Localhost / Servidor Dedicado no App Desktop) =====

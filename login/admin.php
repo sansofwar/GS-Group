@@ -32,9 +32,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $nome  = trim($_POST['nome'] ?? '');
         $email = trim($_POST['email'] ?? '');
         $senha = $_POST['senha'] ?? '';
-        $cargoReq = cargo_valido($_POST['cargo'] ?? 'usuario');
+        $cargosReqRaw = isset($_POST['cargos']) && is_array($_POST['cargos'])
+            ? $_POST['cargos']
+            : [$_POST['cargo'] ?? 'usuario'];
+        $normReq = normalizar_cargos($cargosReqRaw);
         $alvo = $id ? buscar_usuario($id) : null;
         $souEu = $id && $id === (int) $usuario['id'];
+
+        $cargoInvalido = '';
+        if (!$souEu) {
+            foreach ($normReq['lista'] as $cr) {
+                if (!isset($atribuiveis[$cr])) {
+                    $cargoInvalido = CARGOS[$cr]['nome'];
+                    break;
+                }
+            }
+        }
 
         $stmt = $pdo->prepare('SELECT id FROM usuarios WHERE LOWER(email) = LOWER(?) AND id <> ?');
         $stmt->execute([$email, $id]);
@@ -43,8 +56,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $erro = 'Usuário não encontrado.';
         } elseif ($id && !$souEu && !pode_gerenciar($usuario, $alvo)) {
             $erro = 'Você não tem permissão para editar um usuário deste nível.';
-        } elseif (!$souEu && !isset($atribuiveis[$cargoReq])) {
-            $erro = 'Você não pode atribuir o cargo "' . CARGOS[$cargoReq]['nome'] . '".';
+        } elseif ($cargoInvalido !== '') {
+            $erro = 'Você não pode atribuir o cargo "' . $cargoInvalido . '".';
         } elseif ($nome === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $erro = 'Informe nome e um e-mail válido.';
         } elseif ($stmt->fetch()) {
@@ -52,10 +65,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!$id && $senha === '') {
             $erro = 'Informe uma senha para o novo usuário.';
         } elseif ($id) {
-            $cargoFinal = $souEu ? $meuCargo : $cargoReq;
-            $ehAdmin = $cargoFinal === 'admin' ? 1 : 0;
-            $pdo->prepare('UPDATE usuarios SET nome = ?, email = ?, cargo = ?, admin = ? WHERE id = ?')
-                ->execute([$nome, $email, $cargoFinal, $ehAdmin, $id]);
+            $normFinal = $souEu ? normalizar_cargos(cargos_usuario($usuario)) : $normReq;
+            $pdo->prepare('UPDATE usuarios SET nome = ?, email = ?, cargo = ?, cargos = ?, admin = ? WHERE id = ?')
+                ->execute([$nome, $email, $normFinal['cargo'], $normFinal['cargos'], $normFinal['admin'], $id]);
             if ($senha !== '') {
                 $pdo->prepare('UPDATE usuarios SET senha = ? WHERE id = ?')
                     ->execute([password_hash($senha, PASSWORD_DEFAULT), $id]);
@@ -63,28 +75,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($souEu) $_SESSION['usuario_nome'] = $nome;
             voltar("Usuário \"$nome\" atualizado.");
         } else {
-            $ehAdmin = $cargoReq === 'admin' ? 1 : 0;
-            $pdo->prepare('INSERT INTO usuarios (nome, email, senha, cargo, admin) VALUES (?, ?, ?, ?, ?)')
-                ->execute([$nome, $email, password_hash($senha, PASSWORD_DEFAULT), $cargoReq, $ehAdmin]);
-            voltar("Usuário \"$nome\" criado como " . CARGOS[$cargoReq]['nome'] . '.');
+            $pdo->prepare('INSERT INTO usuarios (nome, email, senha, cargo, cargos, admin) VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$nome, $email, password_hash($senha, PASSWORD_DEFAULT), $normReq['cargo'], $normReq['cargos'], $normReq['admin']]);
+            $nomesCargos = implode(', ', array_map(function ($c) { return CARGOS[$c]['nome']; }, $normReq['lista']));
+            voltar("Usuário \"$nome\" criado com cargo(s): {$nomesCargos}.");
         }
 
     } elseif ($acao === 'alterar_cargo' && $id) {
         $alvo = buscar_usuario($id);
-        $novoCargo = cargo_valido($_POST['cargo'] ?? '');
+        $cargosReqRaw = isset($_POST['cargos']) && is_array($_POST['cargos'])
+            ? $_POST['cargos']
+            : [$_POST['cargo'] ?? 'usuario'];
+        $normNovo = normalizar_cargos($cargosReqRaw);
+        $cargoInvalido = '';
+        foreach ($normNovo['lista'] as $cr) {
+            if (!isset($atribuiveis[$cr])) {
+                $cargoInvalido = CARGOS[$cr]['nome'];
+                break;
+            }
+        }
         if (!$alvo) {
             $erro = 'Usuário não encontrado.';
         } elseif ($id === (int) $usuario['id']) {
-            $erro = 'Você não pode alterar seu próprio cargo.';
+            $erro = 'Você não pode alterar seus próprios cargos.';
         } elseif (!pode_gerenciar($usuario, $alvo)) {
             $erro = 'Você só pode gerenciar usuários de nível inferior ao seu.';
-        } elseif (!isset($atribuiveis[$novoCargo])) {
-            $erro = 'Você não pode atribuir o cargo "' . CARGOS[$novoCargo]['nome'] . '".';
+        } elseif ($cargoInvalido !== '') {
+            $erro = 'Você não pode atribuir o cargo "' . $cargoInvalido . '".';
         } else {
-            $ehAdmin = $novoCargo === 'admin' ? 1 : 0;
-            $pdo->prepare('UPDATE usuarios SET cargo = ?, admin = ? WHERE id = ?')
-                ->execute([$novoCargo, $ehAdmin, $id]);
-            voltar("Cargo de \"{$alvo['nome']}\" alterado para " . CARGOS[$novoCargo]['nome'] . '.');
+            $pdo->prepare('UPDATE usuarios SET cargo = ?, cargos = ?, admin = ? WHERE id = ?')
+                ->execute([$normNovo['cargo'], $normNovo['cargos'], $normNovo['admin'], $id]);
+            $nomesCargos = implode(', ', array_map(function ($c) { return CARGOS[$c]['nome']; }, $normNovo['lista']));
+            voltar("Cargos de \"{$alvo['nome']}\" atualizados para: {$nomesCargos}.");
         }
 
     } elseif ($acao === 'excluir' && $id) {
@@ -125,7 +147,7 @@ $mostrarForm = $editando || isset($_GET['novo']) || ($erro && ($_POST['acao'] ??
 
 // Estatísticas
 $totalUsuarios = (int) $pdo->query('SELECT COUNT(*) FROM usuarios')->fetchColumn();
-$totalAdmins   = (int) $pdo->query("SELECT COUNT(*) FROM usuarios WHERE cargo = 'admin'")->fetchColumn();
+$totalAdmins   = (int) $pdo->query("SELECT COUNT(*) FROM usuarios WHERE admin = 1 OR cargo = 'admin'")->fetchColumn();
 $totalNotas    = (int) $pdo->query('SELECT COUNT(*) FROM notas')->fetchColumn();
 $totalPastas   = (int) $pdo->query('SELECT COUNT(*) FROM pastas')->fetchColumn();
 
@@ -140,8 +162,9 @@ $sql = "SELECT u.*,
         WHERE (u.nome ILIKE ? OR u.email ILIKE ?)";
 $params = ["%$busca%", "%$busca%"];
 if ($filtroCargo !== '') {
-    $sql .= " AND u.cargo = ?";
+    $sql .= " AND (u.cargo = ? OR (',' || u.cargos || ',') LIKE ?)";
     $params[] = $filtroCargo;
+    $params[] = '%,' . $filtroCargo . ',%';
 }
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
@@ -155,10 +178,12 @@ usort($usuarios, function ($a, $b) {
 
 // Valores do formulário
 $f = [
-    'id'    => $editando['id'] ?? (int) ($_POST['id'] ?? 0),
-    'nome'  => $_POST['nome']  ?? $editando['nome']  ?? '',
-    'email' => $_POST['email'] ?? $editando['email'] ?? '',
-    'cargo' => $_POST['cargo'] ?? ($editando ? cargo_usuario($editando) : 'usuario'),
+    'id'     => $editando['id'] ?? (int) ($_POST['id'] ?? 0),
+    'nome'   => $_POST['nome']  ?? $editando['nome']  ?? '',
+    'email'  => $_POST['email'] ?? $editando['email'] ?? '',
+    'cargos' => isset($_POST['cargos']) && is_array($_POST['cargos'])
+        ? normalizar_cargos($_POST['cargos'])['lista']
+        : ($editando ? cargos_usuario($editando) : ['usuario']),
 ];
 $editandoEu = $f['id'] && (int) $f['id'] === (int) $usuario['id'];
 ?>
@@ -181,7 +206,7 @@ $editandoEu = $f['id'] && (int) $f['id'] === (int) $usuario['id'];
             <div>
                 <h1>🛡️ Painel de administração</h1>
                 <p class="suave" style="margin-top: 4px">
-                    Logado como <?= selo_cargo($meuCargo) ?> ·
+                    Logado como <?= selos_cargos($usuario) ?> ·
                     <?= $meuCargo === 'admin'
                         ? 'Você pode gerenciar todos os cargos do sistema.'
                         : 'Você pode gerenciar cargos de nível abaixo do seu (Visitante, Usuário e VIP).' ?>
@@ -238,20 +263,23 @@ $editandoEu = $f['id'] && (int) $f['id'] === (int) $usuario['id'];
                     <label>Senha <?= $f['id'] ? '<small>(deixe vazio para manter)</small>' : '' ?>
                         <input type="text" name="senha" <?= $f['id'] ? '' : 'required' ?> autocomplete="off">
                     </label>
-                    <label>Cargo
+                    <div style="grid-column: 1 / -1">
+                        <span class="suave" style="font-size:.86rem; font-weight:600; display:block; margin-bottom:8px">Cargos do usuário <small>(você pode marcar mais de um)</small></span>
                         <?php if ($editandoEu): ?>
-                            <input type="text" value="Nível <?= CARGOS[$meuCargo]['nivel'] ?> · <?= e(CARGOS[$meuCargo]['nome']) ?> (seu cargo)" disabled>
-                            <input type="hidden" name="cargo" value="<?= e($meuCargo) ?>">
+                            <div><?= selos_cargos($usuario) ?> <small class="suave">(seus cargos atuais)</small></div>
                         <?php else: ?>
-                            <select name="cargo">
-                                <?php foreach ($atribuiveis as $chave => $info): ?>
-                                    <option value="<?= e($chave) ?>" <?= $f['cargo'] === $chave ? 'selected' : '' ?>>
-                                        Nível <?= $info['nivel'] ?> · <?= $info['icone'] ?> <?= e($info['nome']) ?>
-                                    </option>
+                            <div class="cargos-multi-grid">
+                                <?php foreach ($atribuiveis as $chave => $info):
+                                    $marcado = in_array($chave, $f['cargos'], true);
+                                ?>
+                                    <label class="cargo-check-pill cargo-<?= e($chave) ?>">
+                                        <input type="checkbox" name="cargos[]" value="<?= e($chave) ?>" <?= $marcado ? 'checked' : '' ?>>
+                                        <span><?= $info['icone'] ?> <?= e($info['nome']) ?> <small>(Nv. <?= $info['nivel'] ?>)</small></span>
+                                    </label>
                                 <?php endforeach; ?>
-                            </select>
+                            </div>
                         <?php endif; ?>
-                    </label>
+                    </div>
                 </div>
 
                 <div class="acoes">
@@ -283,8 +311,8 @@ $editandoEu = $f['id'] && (int) $f['id'] === (int) $usuario['id'];
                     <tbody>
                     <?php foreach ($usuarios as $u):
                         $eu = (int) $u['id'] === (int) $usuario['id'];
-                        $uCargo = cargo_usuario($u);
-                        $uInfo = cargo_info($uCargo);
+                        $uCargos = cargos_usuario($u);
+                        $uInfo = limites_usuario($u);
                         $gerenciavel = pode_gerenciar($usuario, $u);
                     ?>
                         <tr>
@@ -303,20 +331,24 @@ $editandoEu = $f['id'] && (int) $f['id'] === (int) $usuario['id'];
                             </td>
                             <td>
                                 <?php if ($gerenciavel): ?>
-                                    <form method="post" class="cargo-inline">
+                                    <form method="post" class="cargos-inline-form">
                                         <?= csrf_campo() ?>
                                         <input type="hidden" name="acao" value="alterar_cargo">
                                         <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
-                                        <select name="cargo" class="select-cargo cargo-<?= e($uCargo) ?>" onchange="this.form.submit()" title="Alterar cargo">
-                                            <?php foreach ($atribuiveis as $chave => $info): ?>
-                                                <option value="<?= e($chave) ?>" <?= $uCargo === $chave ? 'selected' : '' ?>>
-                                                    <?= $info['icone'] ?> <?= e($info['nome']) ?> (Nv. <?= $info['nivel'] ?>)
-                                                </option>
+                                        <div class="cargos-inline-chips">
+                                            <?php foreach ($atribuiveis as $chave => $info):
+                                                $tem = in_array($chave, $uCargos, true);
+                                            ?>
+                                                <label class="cargo-chip-mini cargo-<?= e($chave) ?><?= $tem ? ' ativo' : '' ?>" title="<?= e($info['descricao']) ?>">
+                                                    <input type="checkbox" name="cargos[]" value="<?= e($chave) ?>" <?= $tem ? 'checked' : '' ?> onchange="this.closest('.cargo-chip-mini').classList.toggle('ativo', this.checked)">
+                                                    <span><?= $info['icone'] ?> <?= e($info['nome']) ?></span>
+                                                </label>
                                             <?php endforeach; ?>
-                                        </select>
+                                        </div>
+                                        <button type="submit" class="mini" title="Salvar cargos">💾</button>
                                     </form>
                                 <?php else: ?>
-                                    <?= selo_cargo($uCargo) ?>
+                                    <?= selos_cargos($u) ?>
                                 <?php endif; ?>
                             </td>
                             <td class="acoes-cel">

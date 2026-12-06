@@ -390,14 +390,22 @@ function aplicarAtualizacaoAutomatica(zipLocal) {
     const psScript = path.join(tmpBase, 'atualizar.ps1');
 
     const escPs = (s) => String(s).replace(/'/g, "''");
+    const procName = path.basename(nomeExe, path.extname(nomeExe));
     const script = [
         `$ErrorActionPreference = 'SilentlyContinue'`,
         `Wait-Process -Id ${process.pid} -Timeout 20`,
+        `for ($i = 0; $i -lt 15; $i++) {`,
+        `  $ativos = Get-Process -Name '${escPs(procName)}' | Where-Object { $_.Path -eq '${escPs(path.join(pastaDestino, nomeExe))}' }`,
+        `  if (-not $ativos) { break }`,
+        `  Start-Sleep -Milliseconds 400`,
+        `}`,
         `Start-Sleep -Milliseconds 600`,
         `Expand-Archive -LiteralPath '${escPs(zipLocal)}' -DestinationPath '${escPs(pastaExt)}' -Force`,
         `$exeEncontrado = Get-ChildItem -LiteralPath '${escPs(pastaExt)}' -Filter '${escPs(nomeExe)}' -Recurse | Select-Object -First 1`,
         `if ($exeEncontrado) {`,
         `  $origem = $exeEncontrado.DirectoryName`,
+        `  $resApp = Join-Path '${escPs(pastaDestino)}' 'resources\\app'`,
+        `  if (Test-Path -LiteralPath $resApp) { Remove-Item -LiteralPath $resApp -Recurse -Force }`,
         `  Copy-Item -Path (Join-Path $origem '*') -Destination '${escPs(pastaDestino)}' -Recurse -Force`,
         `}`,
         `Start-Process -FilePath '${escPs(path.join(pastaDestino, nomeExe))}' -WorkingDirectory '${escPs(pastaDestino)}'`,
@@ -486,7 +494,7 @@ async function verificarAtualizacao(silencioso = true) {
     if (baixandoUpdate) return estadoUpdate;
     if (!silencioso) emitirUpdate({ status: 'verificando', erro: '' });
     try {
-        const dados = await buscarJson('/api_versao.php');
+        const dados = await buscarJson('/api_versao.php?t=' + Date.now());
         const atual = app.getVersion();
 
         if (dados.disponivel && versaoMaior(dados.versao, atual)) {
@@ -638,6 +646,34 @@ ipcMain.handle('config:cancelar', () => {
         janelaConfig.close();
     }
     return true;
+});
+
+ipcMain.handle('notif:mostrar', (_ev, dados) => {
+    if (!Notification.isSupported() || !dados) return false;
+    try {
+        const n = new Notification({
+            title: String(dados.titulo || NOME_APP),
+            body: String(dados.corpo || ''),
+            icon: ICONE,
+            silent: false,
+        });
+        n.on('click', () => {
+            const rota = dados.url ? String(dados.url) : '';
+            if (rota && /^https?:\/\//i.test(rota)) {
+                if (janela && !janela.isDestroyed()) {
+                    janela.show();
+                    janela.focus();
+                    janela.loadURL(rota);
+                }
+            } else {
+                abrirRota(rota ? (rota.startsWith('/') ? rota : '/' + rota) : '');
+            }
+        });
+        n.show();
+        return true;
+    } catch (_) {
+        return false;
+    }
 });
 
 function abrirRota(rota) {

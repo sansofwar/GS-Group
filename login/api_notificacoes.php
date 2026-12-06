@@ -21,23 +21,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute(array_merge([$uid], $ids));
     }
 
-    // Marca mensagens de salas vistas/notificadas (formato "salaId:msgId,...")
+    // Marca mensagens de salas como já notificadas na sessão (sem falsificar "✓✓ Visto" em sala_leitura)
     $salasRaw = $_POST['salas'] ?? '';
     if ($salasRaw !== '') {
+        if (!isset($_SESSION['notif_sala_ultimo']) || !is_array($_SESSION['notif_sala_ultimo'])) {
+            $_SESSION['notif_sala_ultimo'] = [];
+        }
         foreach (explode(',', $salasRaw) as $par) {
             $partes = explode(':', $par);
             if (count($partes) === 2) {
                 $sid = (int) $partes[0];
                 $mid = (int) $partes[1];
                 if ($sid > 0 && $mid > 0) {
-                    $pdo->prepare("INSERT INTO sala_leitura (sala_id, usuario_id, ultimo_id, atualizado_em) VALUES (?, ?, ?, " . PG_NOW_UTC . ")
-                                   ON CONFLICT(sala_id, usuario_id) DO UPDATE SET
-                                       ultimo_id = GREATEST(sala_leitura.ultimo_id, EXCLUDED.ultimo_id),
-                                       atualizado_em = CASE
-                                           WHEN EXCLUDED.ultimo_id > sala_leitura.ultimo_id THEN EXCLUDED.atualizado_em
-                                           ELSE sala_leitura.atualizado_em
-                                       END")
-                        ->execute([$sid, $uid, $mid]);
+                    $prev = (int) ($_SESSION['notif_sala_ultimo'][$sid] ?? 0);
+                    if ($mid > $prev) {
+                        $_SESSION['notif_sala_ultimo'][$sid] = $mid;
+                    }
                 }
             }
         }
@@ -85,7 +84,8 @@ $stmt = $pdo->prepare('SELECT l.id, l.titulo, l.descricao, l.data_hora, l.priori
 $stmt->execute([$uid, $agora]);
 $lembretes = $stmt->fetchAll();
 
-// 2. Novas mensagens ou atualizações de colegas nas salas do usuário
+// 2. Novas mensagens ou atualizações recentes (últimas 24h) de colegas nas salas do usuário
+$limiteMsgUtc = gmdate('Y-m-d H:i:s', time() - 86400);
 $stmtS = $pdo->prepare("SELECT m.id, m.sala_id, s.nome AS sala_nome, u.nome AS autor_nome, m.mensagem, m.tipo
                         FROM sala_mensagens m
                         JOIN salas s ON s.id = m.sala_id
@@ -94,10 +94,33 @@ $stmtS = $pdo->prepare("SELECT m.id, m.sala_id, s.nome AS sala_nome, u.nome AS a
                         WHERE m.usuario_id <> ?
                           AND (s.dono_id = ? OR EXISTS (SELECT 1 FROM sala_membros sm WHERE sm.sala_id = s.id AND sm.usuario_id = ? AND sm.status = 'aceito'))
                           AND m.id > COALESCE(l.ultimo_id, 0)
+                          AND m.criado_em >= ?
                         ORDER BY m.id ASC
-                        LIMIT 10");
-$stmtS->execute([$uid, $uid, $uid, $uid]);
-$salasMsgs = $stmtS->fetchAll();
+                        LIMIT 15");
+$stmtS->execute([$uid, $uid, $uid, $uid, $limiteMsgUtc]);
+$notifSalaUltimo = (isset($_SESSION['notif_sala_ultimo']) && is_array($_SESSION['notif_sala_ultimo']))
+    ? $_SESSION['notif_sala_ultimo']
+    : [];
+$salasMsgs = array_values(array_filter($stmtS->fetchAll(), function ($row) use ($notifSalaUltimo) {
+    $sid = (int) $row['sala_id'];
+    $mid = (int) $row['id'];
+    return $mid > (int) ($notifSalaUltimo[$sid] ?? 0);
+}));
+
+// Detecta se alguma mensagem do chat marcou o usuário (@Nome ou @todos)
+$meuNomeNotif = $_SESSION['usuario_nome'] ?? '';
+if ($meuNomeNotif === '' && $salasMsgs) {
+    $sMeuNome = $pdo->prepare('SELECT nome FROM usuarios WHERE id = ?');
+    $sMeuNome->execute([$uid]);
+    $meuNomeNotif = (string) ($sMeuNome->fetchColumn() ?: '');
+}
+$padraoMencao = $meuNomeNotif !== ''
+    ? '/(?:^|[\s(\[{])@(?:' . preg_quote($meuNomeNotif, '/') . '|todos)(?=$|[\s.,!?:;)\]])/iu'
+    : '/(?:^|[\s(\[{])@todos(?=$|[\s.,!?:;)\]])/iu';
+foreach ($salasMsgs as &$smItem) {
+    $smItem['mencionado'] = ($smItem['tipo'] === 'chat') && (bool) preg_match($padraoMencao, (string) $smItem['mensagem']);
+}
+unset($smItem);
 
 // 3. Novos convites de sala pendentes
 $stmtC = $pdo->prepare("SELECT sm.sala_id, s.nome AS sala_nome, sm.permissao, COALESCE(c.nome, d.nome) AS remetente

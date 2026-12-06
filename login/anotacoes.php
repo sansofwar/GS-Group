@@ -5,7 +5,7 @@ $usuario = exigir_login();
 $pagina  = 'anotacoes';
 $uid     = (int) $usuario['id'];
 $cargo   = cargo_usuario($usuario);
-$info    = cargo_info($cargo);
+$info    = limites_usuario($usuario);
 $erro    = $_SESSION['notas_erro'] ?? '';
 $sucesso = $_SESSION['notas_ok'] ?? '';
 unset($_SESSION['notas_erro'], $_SESSION['notas_ok']);
@@ -414,7 +414,7 @@ function opcoes_pastas($pai = 0, $nivel = 0) {
 
             <div class="lateral-rodape">
                 <div class="cota-topo">
-                    <?= selo_cargo($cargo) ?>
+                    <?= selos_cargos($usuario) ?>
                     <span class="suave">Nível <?= $info['nivel'] ?></span>
                 </div>
                 <div class="cota-linha">

@@ -112,7 +112,39 @@ $semImpressao = !empty($_GET['sem_impressao']);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= e($titulo) ?> · GS Group</title>
+    <script>
+        (function () {
+            var t = localStorage.getItem('tema') || 'auto';
+            if (t !== 'auto') document.documentElement.setAttribute('data-theme', t);
+        })();
+    </script>
     <style>
+        :root {
+            --exp-bg: #f8fafc;
+            --exp-folha: #ffffff;
+            --exp-card: #f1f5f9;
+            --exp-borda: #e2e8f0;
+            --exp-txt: #0f172a;
+            --exp-suave: #475569;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root:not([data-theme="light"]) {
+                --exp-bg: #070b14;
+                --exp-folha: #0f172a;
+                --exp-card: #162033;
+                --exp-borda: #1e293b;
+                --exp-txt: #f1f5f9;
+                --exp-suave: #94a3b8;
+            }
+        }
+        :root[data-theme="dark"] {
+            --exp-bg: #070b14;
+            --exp-folha: #0f172a;
+            --exp-card: #162033;
+            --exp-borda: #1e293b;
+            --exp-txt: #f1f5f9;
+            --exp-suave: #94a3b8;
+        }
         @page {
             size: A4;
             margin: 18mm 16mm;
@@ -120,8 +152,8 @@ $semImpressao = !empty($_GET['sem_impressao']);
         * { box-sizing: border-box; }
         body {
             font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-            color: #0f172a;
-            background: #f8fafc;
+            color: var(--exp-txt);
+            background: var(--exp-bg);
             margin: 0;
             padding: 28px 18px 48px;
             line-height: 1.65;
@@ -137,10 +169,10 @@ $semImpressao = !empty($_GET['sem_impressao']);
             gap: 10px;
             flex-wrap: wrap;
             padding: 12px 16px;
-            background: #ffffff;
-            border: 1px solid #e2e8f0;
+            background: var(--exp-folha);
+            border: 1px solid var(--exp-borda);
             border-radius: 12px;
-            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.14);
         }
         .barra-export .acoes {
             display: flex;
@@ -154,16 +186,16 @@ $semImpressao = !empty($_GET['sem_impressao']);
             gap: 6px;
             padding: 8px 14px;
             border-radius: 8px;
-            border: 1px solid #cbd5e1;
-            background: #ffffff;
-            color: #0f172a;
+            border: 1px solid var(--exp-borda);
+            background: var(--exp-card);
+            color: var(--exp-txt);
             font-size: 13px;
             font-weight: 600;
             text-decoration: none;
             cursor: pointer;
             font-family: inherit;
         }
-        .btn:hover { background: #f1f5f9; }
+        .btn:hover { filter: brightness(1.06); }
         .btn.primario {
             background: #4f46e5;
             border-color: #4f46e5;
@@ -173,14 +205,14 @@ $semImpressao = !empty($_GET['sem_impressao']);
         .folha {
             max-width: 794px;
             margin: 0 auto;
-            background: #ffffff;
-            border: 1px solid #e2e8f0;
+            background: var(--exp-folha);
+            border: 1px solid var(--exp-borda);
             border-radius: 12px;
             padding: 44px 48px;
-            box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06);
+            box-shadow: 0 8px 30px rgba(15, 23, 42, 0.14);
         }
         .doc-topo {
-            border-bottom: 2px solid #e2e8f0;
+            border-bottom: 2px solid var(--exp-borda);
             padding-bottom: 14px;
             margin-bottom: 24px;
         }

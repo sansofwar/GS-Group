@@ -56,6 +56,14 @@ $usuariosPadrao = [
         'cor'   => '#0ea5e9',
     ],
     [
+        'nome'  => 'Tesoureiro Teste',
+        'email' => 'tesoureiro@gsgroup.local',
+        'senha' => '123456',
+        'cargo' => 'tesoureiro',
+        'bio'   => 'Tesoureiro responsável pelo controle contábil e financeiro.',
+        'cor'   => '#14b8a6',
+    ],
+    [
         'nome'  => 'Usuario VIP',
         'email' => 'vip@gsgroup.local',
         'senha' => '123456',

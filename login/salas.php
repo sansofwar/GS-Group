@@ -4,7 +4,7 @@ $usuario = exigir_login();
 $pagina  = 'salas';
 $uid     = (int) $usuario['id'];
 $cargo   = cargo_usuario($usuario);
-$info    = cargo_info($cargo);
+$info    = limites_usuario($usuario);
 $erro    = $_SESSION['sala_erro'] ?? '';
 $sucesso = $_SESSION['sala_ok'] ?? '';
 unset($_SESSION['sala_erro'], $_SESSION['sala_ok']);
@@ -407,7 +407,7 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
 
             <div class="lateral-rodape">
                 <div class="cota-topo">
-                    <?= selo_cargo($cargo) ?>
+                    <?= selos_cargos($usuario) ?>
                     <span class="suave">Nível <?= $info['nivel'] ?></span>
                 </div>
                 <div class="cota-linha">
@@ -424,7 +424,7 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
 
             <?php if ($criandoSala || !$salaAtual): ?>
                 <div class="notas-inicio">
-                    <form class="card" method="post" style="max-width: 640px">
+                    <form class="card" method="post" style="max-width: 640px; margin: 0 auto">
                         <h1>🏢 Criar nova sala de trabalho</h1>
                         <p class="suave">Apenas usuários convidados por você poderão entrar nesta sala e ver o quadro compartilhado.</p>
                         <?= csrf_campo() ?>
@@ -517,7 +517,9 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                             <p class="suave" style="text-align: center; padding: 24px">Carregando mensagens...</p>
                         </div>
                         <form class="chat-form" id="chat-form">
-                            <input type="text" id="chat-input" maxlength="1000" required autocomplete="off" placeholder="Escreva uma mensagem para a equipe...">
+                            <div id="mention-menu" class="mention-menu" hidden role="listbox" aria-label="Marcar usuário"></div>
+                            <button type="button" id="btn-mention-at" class="chat-mention-btn" title="Marcar um usuário (@)">@</button>
+                            <input type="text" id="chat-input" maxlength="1000" required autocomplete="off" placeholder="Escreva uma mensagem... Use @ para marcar alguém">
                             <button type="submit">Enviar ➤</button>
                         </form>
                     </div>
@@ -824,8 +826,21 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
     <script>
     (function () {
         var salaId    = <?= (int) $salaAtual['id'] ?>;
+        var meuUid    = <?= (int) $uid ?>;
+        var meuNome   = <?= json_encode($usuario['nome'], JSON_UNESCAPED_UNICODE) ?>;
         var aba       = <?= json_encode($aba) ?>;
         var csrf      = <?= json_encode(csrf_token()) ?>;
+        var membrosSala = <?= json_encode(array_values(array_map(function ($mb) {
+            $pInfo = PERMISSOES_SALA[$mb['permissao']] ?? PERMISSOES_SALA['leitor'];
+            return [
+                'id'        => (int) $mb['id'],
+                'nome'      => $mb['nome'],
+                'inicial'   => inicial($mb['nome']),
+                'cor'       => cor_valida($mb['cor']),
+                'foto'      => arquivo_upload_existe($mb['foto'] ?? '') ? $mb['foto'] : '',
+                'permissao' => $pInfo['icone'] . ' ' . $pInfo['nome'],
+            ];
+        }, $membros)), JSON_UNESCAPED_UNICODE) ?>;
         var ultimoId  = 0;
         var hashAtual = null;
         var leiturasAtuais = [];
@@ -956,6 +971,159 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
             });
         }
 
+        // ===== Sistema de menções (@usuário e @todos) =====
+        var mentionMenu = document.getElementById('mention-menu');
+        var btnMentionAt = document.getElementById('btn-mention-at');
+        var mentionOpcoes = [];
+        var mentionIdx = 0;
+        var mentionInicio = -1;
+
+        function escRegex(s) {
+            return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        // Lista ordenada por tamanho decrescente para casar nomes compostos antes de prefixos
+        var nomesMencao = membrosSala
+            .map(function (m) { return m.nome; })
+            .filter(Boolean)
+            .sort(function (a, b) { return b.length - a.length; });
+        var regexMencoes = (function () {
+            var alvos = ['todos'].concat(nomesMencao).map(escRegex);
+            return new RegExp('(^|[\\s([{\\n])(@(?:' + alvos.join('|') + '))(?=$|[\\s.,!?:;)\\]\\n])', 'gi');
+        })();
+
+        function mensagemMeMenciona(texto) {
+            if (!texto) return false;
+            var alvoEu = new RegExp('(^|[\\s([{\\n])@(?:' + escRegex(meuNome) + '|todos)(?=$|[\\s.,!?:;)\\]\\n])', 'i');
+            return alvoEu.test(texto);
+        }
+
+        function formatarMensagemComMencoes(texto) {
+            var seguro = esc(texto);
+            var euLower = '@' + String(meuNome || '').toLowerCase();
+            seguro = seguro.replace(regexMencoes, function (_match, pref, mencao) {
+                var low = mencao.toLowerCase();
+                var ehEu = (low === euLower || low === '@todos');
+                return pref + '<span class="chat-mention' + (ehEu ? ' me' : '') + '">' + mencao + '</span>';
+            });
+            return seguro.replace(/\n/g, '<br>');
+        }
+
+        function fecharMentionMenu() {
+            if (!mentionMenu) return;
+            mentionMenu.hidden = true;
+            mentionOpcoes = [];
+            mentionIdx = 0;
+            mentionInicio = -1;
+        }
+
+        function aplicarMencao(nome) {
+            if (!chatInput) return;
+            var val = chatInput.value;
+            var pos = chatInput.selectionStart || val.length;
+            var ini = mentionInicio >= 0 ? mentionInicio : pos;
+            var antes = val.slice(0, ini);
+            var depois = val.slice(pos);
+            var inserido = '@' + nome + ' ';
+            chatInput.value = antes + inserido + depois;
+            var novaPos = antes.length + inserido.length;
+            chatInput.focus();
+            chatInput.setSelectionRange(novaPos, novaPos);
+            fecharMentionMenu();
+        }
+
+        function renderMentionMenu() {
+            if (!mentionMenu) return;
+            if (!mentionOpcoes.length) {
+                fecharMentionMenu();
+                return;
+            }
+            mentionMenu.innerHTML = mentionOpcoes.map(function (item, idx) {
+                var av = item.todos
+                    ? '<span class="avatar mini-av" style="background:var(--primaria)">📢</span>'
+                    : avatarHtml(item, 'mini-av');
+                return '<button type="button" class="mention-item' + (idx === mentionIdx ? ' ativo' : '') + '" data-mention-idx="' + idx + '" role="option">'
+                     +   av
+                     +   '<span class="mention-nome">@' + esc(item.nome) + '</span>'
+                     +   '<span class="mention-role">' + esc(item.permissao) + '</span>'
+                     + '</button>';
+            }).join('');
+            mentionMenu.hidden = false;
+        }
+
+        function atualizarMentionMenu() {
+            if (!chatInput || !mentionMenu) return;
+            var pos = chatInput.selectionStart || 0;
+            var antes = chatInput.value.slice(0, pos);
+            var m = antes.match(/(?:^|\s)@([^\s@]{0,40})$/);
+            if (!m) {
+                fecharMentionMenu();
+                return;
+            }
+            var termo = m[1].toLowerCase();
+            mentionInicio = antes.lastIndexOf('@');
+
+            var lista = [{ nome: 'todos', permissao: 'Notifica todos na sala', todos: true }]
+                .concat(membrosSala.filter(function (mb) { return mb.id !== meuUid; }));
+
+            mentionOpcoes = lista.filter(function (item) {
+                return termo === '' || item.nome.toLowerCase().indexOf(termo) !== -1;
+            }).slice(0, 8);
+            mentionIdx = 0;
+            renderMentionMenu();
+        }
+
+        if (chatInput && mentionMenu) {
+            chatInput.addEventListener('input', atualizarMentionMenu);
+            chatInput.addEventListener('click', atualizarMentionMenu);
+            chatInput.addEventListener('keydown', function (e) {
+                if (mentionMenu.hidden || !mentionOpcoes.length) return;
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    mentionIdx = (mentionIdx + 1) % mentionOpcoes.length;
+                    renderMentionMenu();
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    mentionIdx = (mentionIdx - 1 + mentionOpcoes.length) % mentionOpcoes.length;
+                    renderMentionMenu();
+                } else if (e.key === 'Enter' || e.key === 'Tab') {
+                    e.preventDefault();
+                    aplicarMencao(mentionOpcoes[mentionIdx].nome);
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    fecharMentionMenu();
+                }
+            });
+
+            mentionMenu.addEventListener('mousedown', function (e) {
+                var item = e.target.closest('[data-mention-idx]');
+                if (!item) return;
+                e.preventDefault();
+                var idx = parseInt(item.dataset.mentionIdx, 10);
+                if (mentionOpcoes[idx]) aplicarMencao(mentionOpcoes[idx].nome);
+            });
+
+            document.addEventListener('click', function (e) {
+                if (!mentionMenu.hidden && !mentionMenu.contains(e.target) && e.target !== chatInput && e.target !== btnMentionAt) {
+                    fecharMentionMenu();
+                }
+            });
+        }
+
+        if (btnMentionAt && chatInput) {
+            btnMentionAt.addEventListener('click', function () {
+                var val = chatInput.value;
+                var pos = chatInput.selectionStart || val.length;
+                var precisaEspaco = pos > 0 && !/\s$/.test(val.slice(0, pos));
+                var ins = (precisaEspaco ? ' ' : '') + '@';
+                chatInput.value = val.slice(0, pos) + ins + val.slice(pos);
+                var novaPos = pos + ins.length;
+                chatInput.focus();
+                chatInput.setSelectionRange(novaPos, novaPos);
+                atualizarMentionMenu();
+            });
+        }
+
         function renderMsg(m) {
             if (m.tipo === 'evento') {
                 return '<div class="chat-evento">⚡ <strong>' + esc(m.nome) + '</strong> ' + esc(m.mensagem) + ' <span>' + esc(m.hora) + '</span></div>';
@@ -963,18 +1131,30 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
             var av = m.foto
                 ? '<span class="avatar tem-foto" style="background:' + esc(m.cor) + '"><img src="' + esc(m.foto) + '" alt=""></span>'
                 : '<span class="avatar" style="background:' + esc(m.cor) + '">' + esc(m.inicial) + '</span>';
-            return '<div class="chat-item' + (m.minha ? ' minha' : '') + '" data-msg-id="' + m.id + '" data-autor-id="' + m.autor_id + '">'
+            var meMencionou = !m.minha && mensagemMeMenciona(m.mensagem);
+            return '<div class="chat-item' + (m.minha ? ' minha' : '') + (meMencionou ? ' mencionado' : '') + '" data-msg-id="' + m.id + '" data-autor-id="' + m.autor_id + '">'
                  + av
                  + '<div class="chat-bolha">'
-                 +   '<div class="chat-meta"><strong>' + esc(m.nome) + '</strong><span>' + esc(m.hora) + '</span></div>'
-                 +   '<p>' + esc(m.mensagem).replace(/\n/g, '<br>') + '</p>'
+                 +   '<div class="chat-meta"><strong class="chat-autor-mencionar" data-nome="' + esc(m.nome) + '" title="Clique para marcar @' + esc(m.nome) + '">' + esc(m.nome) + '</strong><span>' + esc(m.hora) + '</span></div>'
+                 +   '<p>' + formatarMensagemComMencoes(m.mensagem) + '</p>'
                  +   '<div class="chat-vistos"></div>'
                  + '</div></div>';
         }
 
+        if (chatBox && chatInput) {
+            chatBox.addEventListener('click', function (e) {
+                var autorEl = e.target.closest('.chat-autor-mencionar');
+                if (!autorEl || !autorEl.dataset.nome) return;
+                var val = chatInput.value;
+                var precisaEspaco = val.length > 0 && !/\s$/.test(val);
+                chatInput.value = val + (precisaEspaco ? ' ' : '') + '@' + autorEl.dataset.nome + ' ';
+                chatInput.focus();
+            });
+        }
+
         function sincronizar() {
             var lerParam = (aba === 'chat') ? '1' : '0';
-            fetch('/api_sala.php?sala=' + salaId + '&apos=' + ultimoId + '&ler=' + lerParam, { credentials: 'same-origin' })
+            fetch('api_sala.php?sala=' + salaId + '&apos=' + ultimoId + '&ler=' + lerParam, { credentials: 'same-origin' })
                 .then(function (r) { return r.ok ? r.json() : null; })
                 .then(function (d) {
                     if (!d) return;
@@ -1023,7 +1203,7 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                 body.set('csrf', csrf);
                 body.set('sala_id', salaId);
                 body.set('mensagem', txt);
-                fetch('/api_sala.php', { method: 'POST', credentials: 'same-origin', body: body })
+                fetch('api_sala.php', { method: 'POST', credentials: 'same-origin', body: body })
                     .then(function () { sincronizar(); });
             });
         }

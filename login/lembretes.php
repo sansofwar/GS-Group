@@ -4,7 +4,7 @@ $usuario = exigir_login();
 $pagina  = 'lembretes';
 $uid     = (int) $usuario['id'];
 $cargo   = cargo_usuario($usuario);
-$info    = cargo_info($cargo);
+$info    = limites_usuario($usuario);
 $erro    = '';
 $sucesso = $_SESSION['lemb_flash'] ?? '';
 unset($_SESSION['lemb_flash']);
@@ -168,7 +168,7 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                 </p>
             </div>
             <div class="limites-pills">
-                <?= selo_cargo($cargo) ?>
+                <?= selos_cargos($usuario) ?>
                 <span class="pill">⏰ Lembretes: <strong><?= texto_limite($contadores['todos'], $info['max_lembretes']) ?></strong></span>
             </div>
         </div>

@@ -167,7 +167,7 @@ $enviados = $sEnv->fetchAll();
                                 <div class="amigo-dados">
                                     <div class="amigo-nome-linha">
                                         <strong><?= e($r['nome']) ?></strong>
-                                        <?= selo_cargo(cargo_usuario($r)) ?>
+                                        <?= selos_cargos($r) ?>
                                     </div>
                                     <span class="suave"><?= e($r['email']) ?> · enviado em <?= data_br($r['criado_em']) ?></span>
                                 </div>
@@ -218,7 +218,7 @@ $enviados = $sEnv->fetchAll();
                                 <div class="amigo-dados">
                                     <div class="amigo-nome-linha">
                                         <strong><?= e($a['nome']) ?></strong>
-                                        <?= selo_cargo(cargo_usuario($a)) ?>
+                                        <?= selos_cargos($a) ?>
                                     </div>
                                     <div class="amigo-status-linha">
                                         <span class="presenca-badge <?= $on ? 'online' : 'offline' ?>" title="<?= e($a['presenca']['ultimo_br']) ?>">

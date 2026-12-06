@@ -5,39 +5,42 @@ $convPendentes = 0;
 $amigosOnlineNav = 0;
 $pedAmizadeNav = 0;
 if (isset($pdo, $usuario['id'])) {
-    $sNav = $pdo->prepare('SELECT COUNT(*) FROM lembretes WHERE usuario_id = ? AND concluido = 0 AND substr(data_hora, 1, 10) <= ?');
-    $sNav->execute([$usuario['id'], date('Y-m-d')]);
-    $lembUrgentes = (int) $sNav->fetchColumn();
-
-    $sConv = $pdo->prepare("SELECT COUNT(*) FROM sala_membros WHERE usuario_id = ? AND status = 'pendente'");
-    $sConv->execute([$usuario['id']]);
-    $convPendentes += (int) $sConv->fetchColumn();
-
-    $sConvNota = $pdo->prepare("SELECT COUNT(*) FROM nota_compartilhamentos WHERE usuario_id = ? AND status = 'pendente'");
-    $sConvNota->execute([$usuario['id']]);
-    $convPendentes += (int) $sConvNota->fetchColumn();
-
-    $sPedAm = $pdo->prepare("SELECT COUNT(*) FROM amizades WHERE amigo_id = ? AND status = 'pendente'");
-    $sPedAm->execute([$usuario['id']]);
-    $pedAmizadeNav = (int) $sPedAm->fetchColumn();
-    $convPendentes += $pedAmizadeNav;
-
+    $navUid = (int) $usuario['id'];
+    $hojeNav = date('Y-m-d');
     $limiteOnline = gmdate('Y-m-d H:i:s', time() - ONLINE_JANELA_SEGUNDOS);
-    $sOn = $pdo->prepare("SELECT COUNT(*) FROM amizades a
-                          JOIN usuarios u ON u.id = CASE WHEN a.usuario_id = ? THEN a.amigo_id ELSE a.usuario_id END
-                          WHERE (a.usuario_id = ? OR a.amigo_id = ?) AND a.status = 'aceito'
-                            AND u.status_online = 1 AND u.ultimo_acesso >= ?");
-    $sOn->execute([$usuario['id'], $usuario['id'], $usuario['id'], $limiteOnline]);
-    $amigosOnlineNav = (int) $sOn->fetchColumn();
+
+    $sNav = $pdo->prepare("SELECT
+        (SELECT COUNT(*) FROM lembretes WHERE usuario_id = ? AND concluido = 0 AND substr(data_hora, 1, 10) <= ?) AS lemb_urgentes,
+        (SELECT COUNT(*) FROM sala_membros WHERE usuario_id = ? AND status = 'pendente') AS conv_salas,
+        (SELECT COUNT(*) FROM nota_compartilhamentos WHERE usuario_id = ? AND status = 'pendente') AS conv_notas,
+        (SELECT COUNT(*) FROM amizades WHERE amigo_id = ? AND status = 'pendente') AS ped_amizade,
+        (SELECT COUNT(DISTINCT m.sala_id) FROM sala_mensagens m
+         JOIN salas s ON s.id = m.sala_id
+         LEFT JOIN sala_leitura l ON l.sala_id = m.sala_id AND l.usuario_id = ?
+         WHERE m.usuario_id <> ? AND m.tipo = 'chat'
+           AND (s.dono_id = ? OR EXISTS (SELECT 1 FROM sala_membros sm WHERE sm.sala_id = s.id AND sm.usuario_id = ? AND sm.status = 'aceito'))
+           AND m.id > COALESCE(l.ultimo_id, 0)) AS salas_nao_lidas,
+        (SELECT COUNT(*) FROM amizades a
+         JOIN usuarios u ON u.id = CASE WHEN a.usuario_id = ? THEN a.amigo_id ELSE a.usuario_id END
+         WHERE (a.usuario_id = ? OR a.amigo_id = ?) AND a.status = 'aceito'
+           AND u.status_online = 1 AND u.ultimo_acesso >= ?) AS amigos_online");
+    $sNav->execute([$navUid, $hojeNav, $navUid, $navUid, $navUid, $navUid, $navUid, $navUid, $navUid, $navUid, $navUid, $navUid, $limiteOnline]);
+    $rowNav = $sNav->fetch() ?: [];
+
+    $lembUrgentes    = (int) ($rowNav['lemb_urgentes'] ?? 0);
+    $pedAmizadeNav   = (int) ($rowNav['ped_amizade'] ?? 0);
+    $convPendentes   = (int) ($rowNav['conv_salas'] ?? 0) + (int) ($rowNav['conv_notas'] ?? 0) + $pedAmizadeNav + (int) ($rowNav['salas_nao_lidas'] ?? 0);
+    $amigosOnlineNav = (int) ($rowNav['amigos_online'] ?? 0);
 }
 $totalNotif = $lembUrgentes + $convPendentes;
+$emMais = in_array($pagina, ['admin', 'download', 'atualizacoes'], true);
 ?>
 <header class="topbar">
     <a class="logo" href="painel.php">✦ GS Group</a>
 
-    <nav class="menu">
+    <nav class="menu" aria-label="Navegação principal">
         <a href="painel.php" class="<?= $pagina === 'home' ? 'ativo' : '' ?>">🏠 Home</a>
-        <a href="anotacoes.php" class="<?= $pagina === 'anotacoes' ? 'ativo' : '' ?>">🗒️ Anotações</a>
+        <a href="anotacoes.php" class="<?= $pagina === 'anotacoes' ? 'ativo' : '' ?>" title="Anotações">🗒️ Notas</a>
         <a href="lembretes.php" class="<?= $pagina === 'lembretes' ? 'ativo' : '' ?>">
             ⏰ Lembretes<?php if ($lembUrgentes > 0): ?> <span class="badge-alerta"><?= $lembUrgentes ?></span><?php endif; ?>
         </a>
@@ -45,17 +48,27 @@ $totalNotif = $lembUrgentes + $convPendentes;
         <a href="amigos.php" class="<?= $pagina === 'amigos' ? 'ativo' : '' ?>">
             👥 Amigos<?php if ($pedAmizadeNav > 0): ?> <span class="badge-alerta"><?= $pedAmizadeNav ?></span><?php elseif ($amigosOnlineNav > 0): ?> <span class="badge-online" title="<?= $amigosOnlineNav ?> amigo(s) online"><?= $amigosOnlineNav ?></span><?php endif; ?>
         </a>
-        <?php if (pode($usuario, 'painel_admin')): ?>
-            <a href="admin.php" class="<?= $pagina === 'admin' ? 'ativo' : '' ?>">🛡️ Admin</a>
+        <?php if (pode($usuario, 'acesso_contabil')): ?>
+            <a href="contabil.php" class="<?= $pagina === 'contabil' ? 'ativo' : '' ?>">💰 Contábil</a>
         <?php endif; ?>
-        <?php if (!GS_OFFLINE): ?>
-            <a href="download.php" class="<?= $pagina === 'download' ? 'ativo' : '' ?>">💻 App Desktop</a>
-        <?php endif; ?>
+
+        <details class="nav-mais">
+            <summary class="<?= $emMais ? 'ativo' : '' ?>" title="Mais opções">⋯ Mais ▾</summary>
+            <div class="nav-mais-lista">
+                <?php if (pode($usuario, 'painel_admin')): ?>
+                    <a href="admin.php" class="<?= $pagina === 'admin' ? 'ativo' : '' ?>">🛡️ Administração</a>
+                <?php endif; ?>
+                <?php if (!GS_OFFLINE): ?>
+                    <a href="download.php" class="<?= $pagina === 'download' ? 'ativo' : '' ?>">💻 App Desktop</a>
+                <?php endif; ?>
+                <a href="atualizacoes.php" class="<?= $pagina === 'atualizacoes' ? 'ativo' : '' ?>">📋 Atualizações</a>
+            </div>
+        </details>
     </nav>
 
     <div class="topbar-dir">
         <?php if (GS_OFFLINE): ?>
-            <span class="selo-offline" title="Versão Offline: seus dados ficam salvos apenas neste computador">📴 Offline · dados locais</span>
+            <span class="selo-offline" title="Versão Offline: seus dados ficam salvos apenas neste computador">📴 Offline</span>
         <?php endif; ?>
         <button type="button" id="btn-servidor-app" class="update-btn servidor-btn" hidden title="Trocar entre Localhost e Servidor Dedicado">
             <span id="servidor-btn-txt">🖥️ Localhost</span>

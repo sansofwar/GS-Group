@@ -23,9 +23,11 @@ if ($pkgPath && is_file($pkgPath)) {
 }
 
 // ===== Versão Offline (Instalável + Banco de Dados Local) =====
+$exeOfflinePath    = realpath(__DIR__ . '/../desktop/dist/GS-Group-Offline-Setup-x64.exe');
 $zipOfflinePath    = realpath(__DIR__ . '/../desktop/dist/GS-Group-Offline-Windows-x64.zip');
 $pkgOfflinePath    = realpath(__DIR__ . '/../desktop/offline/package.json');
-$disponivelOffline = $zipOfflinePath && is_file($zipOfflinePath);
+$temExeOffline     = $exeOfflinePath && is_file($exeOfflinePath);
+$disponivelOffline = $temExeOffline || ($zipOfflinePath && is_file($zipOfflinePath));
 $versaoOffline     = '1.0.0';
 if ($pkgOfflinePath && is_file($pkgOfflinePath)) {
     $pkgOff = json_decode(file_get_contents($pkgOfflinePath), true);
@@ -34,13 +36,19 @@ if ($pkgOfflinePath && is_file($pkgOfflinePath)) {
 
 // Download em streaming (não trava sessão nem estoura memória)
 if (isset($_GET['baixar'])) {
-    $tipoBaixar = $_GET['baixar'];
-    $ehOffline  = ($tipoBaixar === 'offline');
-    $ehExe      = ($tipoBaixar === 'exe');
+    $tipoBaixar   = $_GET['baixar'];
+    $ehOfflineExe = ($tipoBaixar === 'offline_exe');
+    $ehOffline    = ($tipoBaixar === 'offline');
+    $ehExe        = ($tipoBaixar === 'exe');
 
-    if ($ehOffline) {
+    if ($ehOfflineExe) {
+        $arquivo = $exeOfflinePath;
+        $ok      = $temExeOffline;
+        $nomeArq = 'GS-Group-Offline-Setup-x64.exe';
+        $mime    = 'application/octet-stream';
+    } elseif ($ehOffline) {
         $arquivo = $zipOfflinePath;
-        $ok      = $disponivelOffline;
+        $ok      = $zipOfflinePath && is_file($zipOfflinePath);
         $nomeArq = 'GS-Group-Offline-Windows-x64.zip';
         $mime    = 'application/zip';
     } elseif ($ehExe) {
@@ -57,11 +65,13 @@ if (isset($_GET['baixar'])) {
 
     if (!$ok) {
         http_response_code(404);
-        exit($ehOffline
-            ? 'Pacote Offline não encontrado. Execute "python3 build_offline.py" na pasta desktop.'
-            : ($ehExe
-                ? 'Instalador .exe não encontrado. Execute "powershell -ExecutionPolicy Bypass -File build_installer.ps1" na pasta desktop.'
-                : 'Pacote não encontrado. Execute "npm run build:win" na pasta desktop.'));
+        exit($ehOfflineExe
+            ? 'Instalador Offline .exe não encontrado. Execute "powershell -ExecutionPolicy Bypass -File build_installer_offline.ps1" na pasta desktop.'
+            : ($ehOffline
+                ? 'Pacote Offline não encontrado. Execute "python3 build_offline.py" na pasta desktop.'
+                : ($ehExe
+                    ? 'Instalador .exe não encontrado. Execute "powershell -ExecutionPolicy Bypass -File build_installer.ps1" na pasta desktop.'
+                    : 'Pacote não encontrado. Execute "npm run build:win" na pasta desktop.')));
     }
     session_write_close();
     set_time_limit(0);
@@ -85,8 +95,9 @@ if (isset($_GET['baixar'])) {
 $arquivoConv      = $temExe ? $exePath : $zipPath;
 $tamanhoMb        = $disponivel ? number_format(filesize($arquivoConv) / 1048576, 1, ',', '.') . ' MB' : '—';
 $dataBuild        = $disponivel ? date('d/m/Y \à\s H:i', filemtime($arquivoConv)) : '—';
-$tamanhoOfflineMb = $disponivelOffline ? number_format(filesize($zipOfflinePath) / 1048576, 1, ',', '.') . ' MB' : '—';
-$dataBuildOffline = $disponivelOffline ? date('d/m/Y \à\s H:i', filemtime($zipOfflinePath)) : '—';
+$arquivoOff       = $temExeOffline ? $exeOfflinePath : $zipOfflinePath;
+$tamanhoOfflineMb = $disponivelOffline ? number_format(filesize($arquivoOff) / 1048576, 1, ',', '.') . ' MB' : '—';
+$dataBuildOffline = $disponivelOffline ? date('d/m/Y \à\s H:i', filemtime($arquivoOff)) : '—';
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -190,9 +201,15 @@ $dataBuildOffline = $disponivelOffline ? date('d/m/Y \à\s H:i', filemtime($zipO
 
                 <div class="versao-rodape">
                     <?php if ($disponivelOffline): ?>
-                        <a class="botao btn-download btn-download-offline" href="download.php?baixar=offline">
-                            ⬇️ Baixar Versão Offline (.zip)
-                        </a>
+                        <?php if ($temExeOffline): ?>
+                            <a class="botao btn-download btn-download-offline" href="download.php?baixar=offline_exe">
+                                ⬇️ Baixar Instalador Offline (.exe)
+                            </a>
+                        <?php else: ?>
+                            <a class="botao btn-download btn-download-offline" href="download.php?baixar=offline">
+                                ⬇️ Baixar Versão Offline (.zip)
+                            </a>
+                        <?php endif; ?>
                         <div class="download-meta">
                             <span>v<strong><?= e($versaoOffline) ?></strong></span>
                             <span>•</span>
@@ -218,13 +235,21 @@ $dataBuildOffline = $disponivelOffline ? date('d/m/Y \à\s H:i', filemtime($zipO
             </div>
 
             <div class="card">
-                <h2>📴 Como instalar a versão Offline</h2>
+                <h2>📴 Como instalar a versão Offline (.exe)</h2>
                 <ol class="passos-lista">
-                    <li><strong>Baixe o pacote:</strong> clique em <em>Baixar Versão Offline</em> (<code>GS-Group-Offline-Windows-x64.zip</code>).</li>
-                    <li><strong>Extraia e execute:</strong> extraia o <code>.zip</code> e abra <code>GS Group Offline.exe</code>.</li>
-                    <li><strong>Instale em 1 clique:</strong> escolha <em>Instalar (recomendado)</em> para criar os atalhos no Windows — depois já pode apagar o <code>.zip</code> e usar sem internet!</li>
+                    <li><strong>Baixe o instalador:</strong> clique em <em>Baixar Instalador Offline (.exe)</em> (<code>GS-Group-Offline-Setup-x64.exe</code>).</li>
+                    <li><strong>Execute o arquivo:</strong> dê duplo clique em <code>GS-Group-Offline-Setup-x64.exe</code> — não precisa extrair com WinRAR nem ter permissão de administrador.</li>
+                    <li><strong>Pronto para usar:</strong> escolha a pasta (ou use a padrão), clique em <em>Instalar agora</em> e o GS Group Offline já cria os atalhos e abre pronto para uso sem internet!</li>
                 </ol>
             </div>
+        </section>
+
+        <section class="card contabil-topo">
+            <div>
+                <h2>📋 Histórico de versões e atualizações</h2>
+                <p class="suave">Veja de forma resumida tudo o que foi adicionado, otimizado e corrigido em cada versão do GS Group.</p>
+            </div>
+            <a class="botao secundario" href="atualizacoes.php">📋 Ver logs de atualizações →</a>
         </section>
     </main>
 </body>
