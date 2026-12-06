@@ -209,6 +209,16 @@ CREATE TABLE IF NOT EXISTS contabil_lancamentos (
     criado_em  TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
 );
 
+-- Chat privado entre amigos
+CREATE TABLE IF NOT EXISTS mensagens_privadas (
+    id              SERIAL PRIMARY KEY,
+    remetente_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    destinatario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    mensagem        TEXT NOT NULL,
+    lida            INTEGER NOT NULL DEFAULT 0,
+    criado_em       TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+);
+
 -- Índices de performance
 CREATE INDEX IF NOT EXISTS idx_pastas_usuario ON pastas(usuario_id);
 CREATE INDEX IF NOT EXISTS idx_notas_usuario_pasta ON notas(usuario_id, pasta_id);
@@ -225,3 +235,5 @@ CREATE INDEX IF NOT EXISTS idx_perfil_comentarios_post ON perfil_post_comentario
 CREATE INDEX IF NOT EXISTS idx_contabil_lanc_data ON contabil_lancamentos(data_ref);
 CREATE INDEX IF NOT EXISTS idx_contabil_lanc_tipo_data ON contabil_lancamentos(tipo, data_ref);
 CREATE INDEX IF NOT EXISTS idx_contabil_fixos_ativo ON contabil_fixos(ativo, dia_vencimento);
+CREATE INDEX IF NOT EXISTS idx_msg_priv_conversa ON mensagens_privadas(remetente_id, destinatario_id, id);
+CREATE INDEX IF NOT EXISTS idx_msg_priv_dest_lida ON mensagens_privadas(destinatario_id, lida, remetente_id);

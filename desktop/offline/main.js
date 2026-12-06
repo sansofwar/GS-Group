@@ -793,6 +793,7 @@ async function criarJanela() {
         title: NOME_APP,
         icon: ICONE,
         backgroundColor: '#0b1120',
+        frame: false,
         autoHideMenuBar: true,
         webPreferences: {
             contextIsolation: true,
@@ -848,4 +849,57 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
     saindo = true;
     encerrarServidor();
+});
+
+ipcMain.handle('janela:minimizar', (ev) => {
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    if (w && !w.isDestroyed()) w.minimize();
+});
+
+ipcMain.handle('janela:maximizar', (ev) => {
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    if (!w || w.isDestroyed()) return false;
+    if (w.isMaximized()) w.unmaximize();
+    else w.maximize();
+    return w.isMaximized();
+});
+
+ipcMain.handle('janela:fechar', (ev) => {
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    if (w && !w.isDestroyed()) w.close();
+});
+
+ipcMain.handle('janela:maximizada', (ev) => {
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    return !!(w && !w.isDestroyed() && w.isMaximized());
+});
+
+// ===== Backup automático mensal na pasta de usuário (~/GS Group Backups) =====
+const PASTA_BACKUPS = path.join(os.homedir(), 'GS Group Backups');
+
+ipcMain.handle('backup:pasta', () => PASTA_BACKUPS);
+
+ipcMain.handle('backup:existe', (_ev, mes) => {
+    if (typeof mes !== 'string' || !/^\d{4}-\d{2}$/.test(mes)) return false;
+    return fs.existsSync(path.join(PASTA_BACKUPS, `contabil-${mes}.json`));
+});
+
+ipcMain.handle('backup:salvar', (_ev, dados) => {
+    try {
+        const mes = dados && typeof dados.mes === 'string' ? dados.mes : '';
+        if (!/^\d{4}-\d{2}$/.test(mes)) return { ok: false, erro: 'Mês inválido' };
+        fs.mkdirSync(PASTA_BACKUPS, { recursive: true });
+        if (dados.json) {
+            fs.writeFileSync(path.join(PASTA_BACKUPS, `contabil-${mes}.json`), String(dados.json), 'utf8');
+        }
+        if (dados.txt) {
+            fs.writeFileSync(path.join(PASTA_BACKUPS, `contabil-${mes}.txt`), String(dados.txt), 'utf8');
+        }
+        if (fs.existsSync(BANCO)) {
+            fs.copyFileSync(BANCO, path.join(PASTA_BACKUPS, `banco-${mes}.sqlite`));
+        }
+        return { ok: true, pasta: PASTA_BACKUPS };
+    } catch (e) {
+        return { ok: false, erro: e.message };
+    }
 });

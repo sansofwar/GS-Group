@@ -1,7 +1,7 @@
 {
   "name": "gs-group-desktop",
-  "version": "1.5.0",
-  "releaseNotes": "Módulo Contábil com gráficos, gastos fixos automáticos, parcelas de dívidas e exportação em PDF/Excel; múltiplos cargos por perfil; menções @usuário no chat; barra superior compacta; logs de atualizações; novo ícone/instalador .exe e atualizador com barra de progresso e reinício manual.",
+  "version": "1.6.0",
+  "releaseNotes": "Barra retrátil de Amigos e Chat integrado estilo Facebook no canto inferior; projeção contábil retrátil com soma do líquido mensal, meses livres, opção Fixa/Única e exportação completa; backup automático na virada do mês; vínculo de notas nas salas; correção do auto-updater e remoção de badges 0.",
   "description": "GS Group — Aplicativo Desktop nativo para Windows",
   "main": "main.js",
   "scripts": {

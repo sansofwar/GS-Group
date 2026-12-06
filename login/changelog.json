@@ -1,9 +1,25 @@
 [
   {
+    "versao": "1.6.0",
+    "data": "06/12/2026",
+    "titulo": "Chat de Amigos Estilo Facebook, Backup Mensal Automático e Contábil Aprimorado",
+    "tag": "Atual",
+    "itens": [
+      { "tipo": "novidade", "texto": "Barra superior da janela do App Desktop personalizada no tema do GS Group com botões estilo macOS (Fechar, Minimizar e Maximizar)." },
+      { "tipo": "novidade", "texto": "Barra retrátil de Amigos e Chat privado integrado estilo Facebook no canto inferior do aplicativo (com múltiplas janelas simultâneas, busca e acesso direto à página Todos os Amigos)." },
+      { "tipo": "novidade", "texto": "Backup automático na virada do mês salvo na pasta de usuário (GS Group Backups) em JSON e TXT (mais cópia do banco SQLite na versão Offline)." },
+      { "tipo": "novidade", "texto": "Vínculo de anotações às atividades do quadro nas salas, com abertura direta e acesso automático para membros da sala." },
+      { "tipo": "novidade", "texto": "Home com atalhos rápidos e grade de resumos de todas as categorias, além de Notas e Lembretes unificados na barra superior." },
+      { "tipo": "melhoria", "texto": "Módulo Contábil com abas retráteis, opção Fixa/Única nos lançamentos (com selos na tabela), projeção baseada no líquido mensal com quantidade livre de meses e exportação completa detalhada (PDF, Excel, CSV, TXT e JSON)." },
+      { "tipo": "correcao", "texto": "Auto-updater do Desktop corrigido para encerrar processos residuais e copiar arquivos com robocopy, garantindo atualização real da versão no topo." },
+      { "tipo": "correcao", "texto": "Badges de notificações, chat das salas e barra de amigos agora ficam ocultos quando estiverem em 0." }
+    ]
+  },
+  {
     "versao": "1.5.0",
     "data": "06/12/2026",
     "titulo": "Contabilidade, Múltiplos Cargos, Menções no Chat e Instalador Moderno",
-    "tag": "Atual",
+    "tag": "Anterior",
     "itens": [
       { "tipo": "novidade", "texto": "Novo cargo Tesoureiro e aba exclusiva 💰 Contábil (visível apenas para Tesoureiro e Admin) com fluxo de caixa, gráficos nativos, gastos fixos automáticos, duração/parcelas de dívidas com contador regressivo, calculadora rápida e exportações (PDF, Excel .xls, CSV, TXT e JSON)." },
       { "tipo": "novidade", "texto": "Suporte a múltiplos cargos por perfil com permissões acumulativas, limites combinados e edição por chips no painel Admin." },

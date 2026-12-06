@@ -232,6 +232,7 @@ $enviados = $sEnv->fetchAll();
                                 </div>
                             </div>
                             <div class="amigo-acoes">
+                                <button type="button" class="botao" style="padding: 7px 12px; font-size: .82rem" onclick="if(window.gsAbrirChatAmigo)window.gsAbrirChatAmigo(<?= (int) $a['id'] ?>)" title="Abrir conversa no chat">💬 Conversar</button>
                                 <a class="botao secundario" href="perfil.php?id=<?= (int) $a['id'] ?>" style="padding: 7px 12px; font-size: .82rem" title="Ver perfil e feed">👤 Perfil</a>
                                 <form method="post" onsubmit="return confirm('Remover <?= e($a['nome']) ?> da sua lista de amigos?')">
                                     <?= csrf_campo() ?>
@@ -352,6 +353,7 @@ $enviados = $sEnv->fetchAll();
                               +     '</div>'
                               +   '</div>'
                               +   '<div class="amigo-acoes">'
+                              +     '<button type="button" class="botao" style="padding: 7px 12px; font-size: .82rem" onclick="if(window.gsAbrirChatAmigo)window.gsAbrirChatAmigo(' + a.id + ')" title="Abrir conversa no chat">💬 Conversar</button>'
                               +     '<a class="botao secundario" href="perfil.php?id=' + a.id + '" style="padding: 7px 12px; font-size: .82rem" title="Ver perfil e feed">👤 Perfil</a>'
                               +     '<form method="post" class="form-remover-amigo" data-nome="' + esc(a.nome) + '">'
                               +       '<input type="hidden" name="csrf" value="' + esc(csrf) + '">'

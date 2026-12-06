@@ -575,7 +575,7 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                         <div class="auth-tabs">
                             <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>" class="<?= $aba === 'quadro' ? 'ativo' : '' ?>">📋 Quadro</a>
                             <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;aba=historico" class="<?= $aba === 'historico' ? 'ativo' : '' ?>">📜 Histórico (<?= count($historicoProgresso) ?>)</a>
-                            <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;aba=chat" class="<?= $aba === 'chat' ? 'ativo' : '' ?>">💬 Chat <span id="chat-badge" class="badge-alerta" hidden>0</span></a>
+                            <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;aba=chat" class="<?= $aba === 'chat' ? 'ativo' : '' ?>">💬 Chat <span id="chat-badge" class="badge-alerta" hidden></span></a>
                             <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;aba=membros" class="<?= $aba === 'membros' ? 'ativo' : '' ?>">👥 Membros (<?= count($membros) ?>)</a>
                         </div>
 

@@ -93,43 +93,193 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
     $sExp->execute([$mesAtual . '-%']);
     $linhas = $sExp->fetchAll();
 
-    $expRec = 0.0; $expDesp = 0.0; $expPendRec = 0.0; $expPendDesp = 0.0; $expCats = [];
+    $expProjMeses = min(120, max(1, (int) ($_GET['proj_meses'] ?? 12)));
+
+    $expRec = 0.0; $expDesp = 0.0; $expPendRec = 0.0; $expPendDesp = 0.0;
+    $expRecFixa = 0.0; $expRecUnica = 0.0; $expDespFixa = 0.0; $expDespUnica = 0.0;
+    $expCats = []; $expCatsRec = [];
+    $expFixosPendMes = [];
     foreach ($linhas as $ln) {
         $v = (float) $ln['valor'];
+        $ehFixa = !empty($ln['fixo_id']);
+        $c = $ln['categoria'] ?: 'Outros';
+        if ($ehFixa && $ln['status'] === 'pendente') {
+            $expFixosPendMes[(int) $ln['fixo_id']] = true;
+        }
         if ($ln['tipo'] === 'receita') {
             $expRec += $v;
             if ($ln['status'] === 'pendente') $expPendRec += $v;
+            if ($ehFixa) $expRecFixa += $v; else $expRecUnica += $v;
+            $expCatsRec[$c] = ($expCatsRec[$c] ?? 0.0) + $v;
         } else {
             $expDesp += $v;
             if ($ln['status'] === 'pendente') $expPendDesp += $v;
-            $c = $ln['categoria'] ?: 'Outros';
+            if ($ehFixa) $expDespFixa += $v; else $expDespUnica += $v;
             $expCats[$c] = ($expCats[$c] ?? 0.0) + $v;
         }
     }
     arsort($expCats);
-    $expSaldo  = $expRec - $expDesp;
-    $expMargem = $expRec > 0 ? round(($expSaldo / $expRec) * 100, 1) : 0.0;
-    $expFixos  = $pdo->query('SELECT * FROM contabil_fixos WHERE ativo = 1 ORDER BY tipo ASC, dia_vencimento ASC')->fetchAll();
+    arsort($expCatsRec);
+    $expSaldo   = $expRec - $expDesp;
+    $expMargem  = $expRec > 0 ? round(($expSaldo / $expRec) * 100, 1) : 0.0;
+    $expFixos   = $pdo->query('SELECT * FROM contabil_fixos WHERE ativo = 1 ORDER BY tipo ASC, dia_vencimento ASC')->fetchAll();
     $expFixosDesp = 0.0;
+    $expFixosRec  = 0.0;
+    $expTotalDividasRest = 0.0;
+    $expQtdDividas = 0;
+    $expFixosProj = [];
     foreach ($expFixos as $ef) {
-        if ($ef['tipo'] !== 'receita') $expFixosDesp += (float) $ef['valor'];
+        $valEf = (float) $ef['valor'];
+        $fidEf = (int) $ef['id'];
+        $restEf = ($ef['parcelas_total'] !== null && (int) $ef['parcelas_total'] > 0)
+            ? (int) ($ef['parcelas_restantes'] ?? $ef['parcelas_total'])
+            : null;
+        $restFutEf = ($restEf !== null && !empty($expFixosPendMes[$fidEf])) ? max(0, $restEf - 1) : $restEf;
+        if ($ef['tipo'] === 'receita') {
+            $expFixosRec += $valEf;
+        } else {
+            $expFixosDesp += $valEf;
+            if ($restFutEf !== null && $restFutEf > 0) {
+                $expQtdDividas++;
+                $expTotalDividasRest += $valEf * $restFutEf;
+            }
+        }
+        $expFixosProj[] = [
+            'tipo'      => $ef['tipo'],
+            'descricao' => $ef['descricao'],
+            'valor'     => $valEf,
+            'restantes' => $restFutEf,
+        ];
     }
+    $expCompromPct = $expRec > 0 ? round(($expFixosDesp / $expRec) * 100, 1) : 0.0;
+
+    // Histórico dos últimos 6 meses
+    $expHistMeses = [];
+    $expIniHist = (clone $dtMes)->modify('-5 months');
+    for ($ih = 0; $ih < 6; $ih++) {
+        $dh = (clone $expIniHist)->modify("+{$ih} months");
+        $kh = $dh->format('Y-m');
+        $expHistMeses[$kh] = [
+            'mes'      => $kh,
+            'label'    => mb_substr($mesesPt[$dh->format('m')], 0, 3) . '/' . $dh->format('y'),
+            'receitas' => 0.0,
+            'despesas' => 0.0,
+            'saldo'    => 0.0,
+        ];
+    }
+    $sExpH = $pdo->prepare("SELECT substr(data_ref, 1, 7) AS ym, tipo, SUM(valor) AS total
+                            FROM contabil_lancamentos
+                            WHERE data_ref >= ? AND data_ref <= ?
+                            GROUP BY ym, tipo");
+    $sExpH->execute([$expIniHist->format('Y-m') . '-01', $dtMes->format('Y-m') . '-31']);
+    foreach ($sExpH->fetchAll() as $hr) {
+        $ym = $hr['ym'];
+        if (!isset($expHistMeses[$ym])) continue;
+        if ($hr['tipo'] === 'receita') $expHistMeses[$ym]['receitas'] = round((float) $hr['total'], 2);
+        else $expHistMeses[$ym]['despesas'] = round((float) $hr['total'], 2);
+    }
+    foreach ($expHistMeses as &$hm) {
+        $hm['saldo'] = round($hm['receitas'] - $hm['despesas'], 2);
+    }
+    unset($hm);
+    $expHistLista = array_values($expHistMeses);
+
+    // Projeção do fluxo de caixa (soma direta do líquido mensal)
+    $expProjLista = [];
+    $expProjTotRec = 0.0; $expProjTotDesp = 0.0; $expProjAcum = 0.0;
+    for ($ip = 1; $ip <= $expProjMeses; $ip++) {
+        $dp = (clone $dtMes)->modify("+{$ip} months");
+        $labP = mb_substr($mesesPt[$dp->format('m')], 0, 3) . '/' . $dp->format('y');
+        $fDesp = 0.0; $fRec = 0.0; $quitadasP = [];
+        foreach ($expFixosProj as $fxp) {
+            if ($fxp['restantes'] !== null && $ip > $fxp['restantes']) continue;
+            if ($fxp['tipo'] === 'receita') {
+                $fRec += $fxp['valor'];
+            } else {
+                $fDesp += $fxp['valor'];
+                if ($fxp['restantes'] !== null && $ip === $fxp['restantes']) {
+                    $quitadasP[] = $fxp['descricao'];
+                }
+            }
+        }
+        $recM   = round($fRec + $expRecUnica, 2);
+        $despM  = round($fDesp + $expDespUnica, 2);
+        $liqM   = round($recM - $despM, 2);
+        $expProjAcum    = round($expProjAcum + $liqM, 2);
+        $expProjTotRec  = round($expProjTotRec + $recM, 2);
+        $expProjTotDesp = round($expProjTotDesp + $despM, 2);
+        $expProjLista[] = [
+            'mes'       => $dp->format('Y-m'),
+            'label'     => $labP,
+            'entradas'  => $recM,
+            'gastos'    => $despM,
+            'liquido'   => $liqM,
+            'acumulado' => $expProjAcum,
+            'quitadas'  => $quitadasP,
+        ];
+    }
+    $expProjMediaLiq = round($expProjAcum / $expProjMeses, 2);
 
     if ($formatoExp === 'csv') {
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="contabil-' . $mesAtual . '.csv"');
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, ['Data', 'Tipo', 'Categoria', 'Descrição', 'Valor (R$)', 'Status', 'Registrado por'], ';');
+        fputcsv($out, ['GS GROUP - RELATÓRIO CONTÁBIL COMPLETO', $mesRotulo, 'Gerado em ' . date('d/m/Y H:i'), 'Por: ' . $usuario['nome']], ';');
+        fputcsv($out, [], ';');
+        fputcsv($out, ['RESUMO FINANCEIRO', 'Valor (R$)', 'Detalhes'], ';');
+        fputcsv($out, ['Receitas', number_format($expRec, 2, ',', '.'), 'Recebido: ' . brl($expRec - $expPendRec) . ' | A receber: ' . brl($expPendRec) . ' | Fixas: ' . brl($expRecFixa) . ' | Únicas: ' . brl($expRecUnica)], ';');
+        fputcsv($out, ['Despesas', number_format($expDesp, 2, ',', '.'), 'Pago: ' . brl($expDesp - $expPendDesp) . ' | A pagar: ' . brl($expPendDesp) . ' | Fixas: ' . brl($expDespFixa) . ' | Únicas: ' . brl($expDespUnica)], ';');
+        fputcsv($out, ['Saldo Líquido', number_format($expSaldo, 2, ',', '.'), 'Margem: ' . number_format($expMargem, 1, ',', '.') . '%'], ';');
+        fputcsv($out, ['Gastos Fixos/Mês', number_format($expFixosDesp, 2, ',', '.'), 'Anual: ' . brl($expFixosDesp * 12) . ' | Comprometimento: ' . number_format($expCompromPct, 1, ',', '.') . '%'], ';');
+        fputcsv($out, ['Dívidas Parceladas a Quitar', number_format($expTotalDividasRest, 2, ',', '.'), $expQtdDividas . ' dívida(s) ativa(s)'], ';');
+        fputcsv($out, [], ';');
+
+        fputcsv($out, ['LANÇAMENTOS DO MÊS'], ';');
+        fputcsv($out, ['Data', 'Tipo', 'Frequência', 'Parcelas', 'Categoria', 'Descrição', 'Valor (R$)', 'Status', 'Registrado por'], ';');
         foreach ($linhas as $ln) {
+            $freqTxt = !empty($ln['fixo_id']) ? 'Fixa' : 'Única';
+            $parcTxt = (!empty($ln['fixo_id']) && $ln['fx_total'] !== null && (int) $ln['fx_total'] > 0)
+                ? ('Faltam ' . (int) ($ln['fx_restantes'] ?? 0) . '/' . (int) $ln['fx_total'])
+                : ($freqTxt === 'Fixa' ? 'Contínuo' : '-');
             fputcsv($out, [
                 date('d/m/Y', strtotime($ln['data_ref'])),
                 $ln['tipo'] === 'receita' ? 'Receita' : 'Despesa',
+                $freqTxt,
+                $parcTxt,
                 $ln['categoria'],
                 $ln['descricao'],
                 number_format((float) $ln['valor'], 2, ',', '.'),
                 $ln['status'] === 'pago' ? 'Pago' : 'Pendente',
                 $ln['autor'],
+            ], ';');
+        }
+        fputcsv($out, [], ';');
+
+        fputcsv($out, ['DESPESAS POR CATEGORIA', 'Valor (R$)', '% do Total'], ';');
+        foreach ($expCats as $cn => $cv) {
+            $p = $expDesp > 0 ? round(($cv / $expDesp) * 100, 1) : 0;
+            fputcsv($out, [$cn, number_format($cv, 2, ',', '.'), number_format($p, 1, ',', '.') . '%'], ';');
+        }
+        fputcsv($out, [], ';');
+
+        fputcsv($out, ['HISTÓRICO DE FLUXO DE CAIXA (6 MESES)'], ';');
+        fputcsv($out, ['Mês', 'Receitas (R$)', 'Despesas (R$)', 'Saldo Líquido (R$)'], ';');
+        foreach ($expHistLista as $hm) {
+            fputcsv($out, [$hm['label'], number_format($hm['receitas'], 2, ',', '.'), number_format($hm['despesas'], 2, ',', '.'), number_format($hm['saldo'], 2, ',', '.')], ';');
+        }
+        fputcsv($out, [], ';');
+
+        fputcsv($out, ['PROJEÇÃO DO FLUXO DE CAIXA (' . $expProjMeses . ' MESES)'], ';');
+        fputcsv($out, ['Mês', 'Entradas (R$)', 'Gastos (R$)', 'Líquido do Mês (R$)', 'Líquido Acumulado (R$)', 'Quitações'], ';');
+        foreach ($expProjLista as $pr) {
+            fputcsv($out, [
+                $pr['label'],
+                number_format($pr['entradas'], 2, ',', '.'),
+                number_format($pr['gastos'], 2, ',', '.'),
+                number_format($pr['liquido'], 2, ',', '.'),
+                number_format($pr['acumulado'], 2, ',', '.'),
+                $pr['quitadas'] ? implode(', ', $pr['quitadas']) : '',
             ], ';');
         }
         fclose($out);
@@ -145,16 +295,36 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
             'gerado_em'  => date('d/m/Y H:i'),
             'gerado_por' => $usuario['nome'],
             'resumo'     => [
-                'receitas'          => round($expRec, 2),
-                'despesas'          => round($expDesp, 2),
-                'saldo_liquido'     => round($expSaldo, 2),
-                'margem_percentual' => $expMargem,
-                'gastos_fixos_mes'  => round($expFixosDesp, 2),
-                'a_receber'         => round($expPendRec, 2),
-                'a_pagar'           => round($expPendDesp, 2),
+                'receitas'                => round($expRec, 2),
+                'receitas_recebidas'      => round($expRec - $expPendRec, 2),
+                'receitas_a_receber'      => round($expPendRec, 2),
+                'receitas_fixas'          => round($expRecFixa, 2),
+                'receitas_unicas'         => round($expRecUnica, 2),
+                'despesas'                => round($expDesp, 2),
+                'despesas_pagas'          => round($expDesp - $expPendDesp, 2),
+                'despesas_a_pagar'        => round($expPendDesp, 2),
+                'despesas_fixas'          => round($expDespFixa, 2),
+                'despesas_unicas'         => round($expDespUnica, 2),
+                'saldo_liquido'           => round($expSaldo, 2),
+                'margem_percentual'       => $expMargem,
+                'gastos_fixos_mes'        => round($expFixosDesp, 2),
+                'gastos_fixos_anual'      => round($expFixosDesp * 12, 2),
+                'comprometimento_pct'     => $expCompromPct,
+                'dividas_ativas_qtd'      => $expQtdDividas,
+                'dividas_restante_total'  => round($expTotalDividasRest, 2),
             ],
             'despesas_por_categoria' => $expCats,
+            'receitas_por_categoria' => $expCatsRec,
+            'historico_6_meses'      => $expHistLista,
             'fixos_ativos'           => $expFixos,
+            'projecao'               => [
+                'meses'                => $expProjMeses,
+                'entradas_periodo'     => $expProjTotRec,
+                'gastos_periodo'       => $expProjTotDesp,
+                'liquido_medio_mes'    => $expProjMediaLiq,
+                'liquido_acumulado'    => $expProjAcum,
+                'detalhamento_mensal'  => $expProjLista,
+            ],
             'lancamentos'            => $linhas,
         ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         exit;
@@ -163,28 +333,78 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
     if ($formatoExp === 'txt') {
         header('Content-Type: text/plain; charset=utf-8');
         header('Content-Disposition: attachment; filename="resumo-contabil-' . $mesAtual . '.txt"');
-        echo "GS GROUP — RESUMO CONTÁBIL ({$mesRotulo})\n";
-        echo str_repeat('=', 56) . "\n";
+        echo "GS GROUP — RELATÓRIO CONTÁBIL COMPLETO ({$mesRotulo})\n";
+        echo str_repeat('=', 64) . "\n";
         echo "Gerado em: " . date('d/m/Y H:i') . " por {$usuario['nome']}\n\n";
-        echo "RESUMO FINANCEIRO\n";
-        echo "  Receitas:        " . brl($expRec) . " (a receber: " . brl($expPendRec) . ")\n";
-        echo "  Despesas:        " . brl($expDesp) . " (a pagar: " . brl($expPendDesp) . ")\n";
-        echo "  Saldo líquido:   " . brl($expSaldo) . " (margem: " . number_format($expMargem, 1, ',', '.') . "%)\n";
-        echo "  Gastos fixos/mês:" . brl($expFixosDesp) . " (anual: " . brl($expFixosDesp * 12) . ")\n\n";
+
+        echo "1. RESUMO FINANCEIRO\n";
+        echo "  Receitas totais:      " . brl($expRec) . " (Fixas: " . brl($expRecFixa) . " | Únicas: " . brl($expRecUnica) . ")\n";
+        echo "    -> Recebido:        " . brl($expRec - $expPendRec) . " | A receber: " . brl($expPendRec) . "\n";
+        echo "  Despesas totais:      " . brl($expDesp) . " (Fixas: " . brl($expDespFixa) . " | Únicas: " . brl($expDespUnica) . ")\n";
+        echo "    -> Pago:            " . brl($expDesp - $expPendDesp) . " | A pagar:   " . brl($expPendDesp) . "\n";
+        echo "  Saldo líquido do mês: " . brl($expSaldo) . " (margem: " . number_format($expMargem, 1, ',', '.') . "%)\n";
+        echo "  Gastos fixos / mês:   " . brl($expFixosDesp) . " (anual: " . brl($expFixosDesp * 12) . " | " . number_format($expCompromPct, 1, ',', '.') . "% da receita)\n";
+        if ($expQtdDividas > 0) {
+            echo "  Dívidas parceladas:   {$expQtdDividas} ativa(s) — saldo restante a quitar: " . brl($expTotalDividasRest) . "\n";
+        }
+        echo "\n";
+
         if ($expCats) {
-            echo "DESPESAS POR CATEGORIA\n";
+            echo "2. DESPESAS POR CATEGORIA\n";
             foreach ($expCats as $cn => $cv) {
                 $p = $expDesp > 0 ? round(($cv / $expDesp) * 100, 1) : 0;
                 echo sprintf("  - %-28s %14s (%s%%)\n", $cn, brl($cv), number_format($p, 1, ',', '.'));
             }
             echo "\n";
         }
-        echo "LANÇAMENTOS (" . count($linhas) . ")\n";
+        if ($expCatsRec) {
+            echo "3. RECEITAS POR CATEGORIA\n";
+            foreach ($expCatsRec as $cn => $cv) {
+                $p = $expRec > 0 ? round(($cv / $expRec) * 100, 1) : 0;
+                echo sprintf("  - %-28s %14s (%s%%)\n", $cn, brl($cv), number_format($p, 1, ',', '.'));
+            }
+            echo "\n";
+        }
+
+        echo "4. HISTÓRICO DE FLUXO DE CAIXA (6 MESES)\n";
+        foreach ($expHistLista as $hm) {
+            echo sprintf("  %-7s | Entradas: %13s | Saídas: %13s | Saldo: %13s\n",
+                $hm['label'], brl($hm['receitas']), brl($hm['despesas']), brl($hm['saldo']));
+        }
+        echo "\n";
+
+        if ($expFixos) {
+            echo "5. GASTOS & RECEITAS FIXAS ATIVOS (" . count($expFixos) . ")\n";
+            foreach ($expFixos as $ef) {
+                $dur = ($ef['parcelas_total'] !== null && (int) $ef['parcelas_total'] > 0)
+                    ? ('Faltam ' . (int) $ef['parcelas_restantes'] . '/' . (int) $ef['parcelas_total'])
+                    : 'Contínuo';
+                $tp = $ef['tipo'] === 'receita' ? '[REC]' : '[DESP]';
+                echo sprintf("  %s Dia %02d | %-26s | %-15s | %13s (%s)\n",
+                    $tp, (int) $ef['dia_vencimento'], $ef['descricao'], $ef['categoria'], brl($ef['valor']), $dur);
+            }
+            echo "\n";
+        }
+
+        echo "6. PROJEÇÃO DO FLUXO DE CAIXA ({$expProjMeses} MESES — SOMA DO LÍQUIDO MENSAL)\n";
+        echo "  Entradas no período:     " . brl($expProjTotRec) . "\n";
+        echo "  Gastos & dívidas:        " . brl($expProjTotDesp) . "\n";
+        echo "  Líquido médio / mês:     " . brl($expProjMediaLiq) . "\n";
+        echo "  Líquido acumulado final: " . brl($expProjAcum) . "\n";
+        foreach ($expProjLista as $pr) {
+            $qt = $pr['quitadas'] ? (' [Quita: ' . implode(', ', $pr['quitadas']) . ']') : '';
+            echo sprintf("  %-7s | Ent: %12s | Gas: %12s | Liq: %12s | Acum: %13s%s\n",
+                $pr['label'], brl($pr['entradas']), brl($pr['gastos']), brl($pr['liquido']), brl($pr['acumulado']), $qt);
+        }
+        echo "\n";
+
+        echo "7. LANÇAMENTOS DO MÊS (" . count($linhas) . ")\n";
         foreach ($linhas as $ln) {
             $sinal = $ln['tipo'] === 'receita' ? '+' : '-';
             $st = $ln['status'] === 'pago' ? 'Pago' : 'Pendente';
-            echo sprintf("  %s | %s %-12s | %-18s | %s [%s]\n",
-                date('d/m/Y', strtotime($ln['data_ref'])), $sinal, brl($ln['valor']), $ln['categoria'], $ln['descricao'], $st);
+            $fr = !empty($ln['fixo_id']) ? 'Fixa' : 'Única';
+            echo sprintf("  %s | %s %-12s | %-5s | %-16s | %s [%s] (%s)\n",
+                date('d/m/Y', strtotime($ln['data_ref'])), $sinal, brl($ln['valor']), $fr, $ln['categoria'], $ln['descricao'], $st, $ln['autor']);
         }
         exit;
     }
@@ -193,13 +413,54 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
         header('Content-Type: application/vnd.ms-excel; charset=utf-8');
         header('Content-Disposition: attachment; filename="contabil-' . $mesAtual . '.xls"');
         echo "\xEF\xBB\xBF";
-        echo '<html><head><meta charset="UTF-8"><style>body{font-family:Segoe UI,Arial,sans-serif}table{border-collapse:collapse;width:100%;margin-bottom:16px}th,td{border:1px solid #cbd5e1;padding:6px 10px;text-align:left}th{background:#4f46e5;color:#fff}.num{text-align:right;font-weight:bold}</style></head><body>';
-        echo '<h2>GS Group — Resumo Contábil (' . e($mesRotulo) . ')</h2>';
-        echo '<table><tr><th>Receitas</th><th>Despesas</th><th>Saldo Líquido</th><th>Margem</th><th>Gastos Fixos/Mês</th></tr>';
-        echo '<tr><td class="num">' . brl($expRec) . '</td><td class="num">' . brl($expDesp) . '</td><td class="num">' . brl($expSaldo) . '</td><td class="num">' . number_format($expMargem, 1, ',', '.') . '%</td><td class="num">' . brl($expFixosDesp) . '</td></tr></table>';
-        echo '<table><tr><th>Data</th><th>Tipo</th><th>Categoria</th><th>Descrição</th><th>Status</th><th>Valor (R$)</th><th>Autor</th></tr>';
+        echo '<html><head><meta charset="UTF-8"><style>body{font-family:Segoe UI,Arial,sans-serif;font-size:12px}h2{color:#1e1b4b;margin-bottom:4px}h3{color:#334155;margin:16px 0 6px}table{border-collapse:collapse;width:100%;margin-bottom:14px}th,td{border:1px solid #cbd5e1;padding:6px 9px;text-align:left}th{background:#4f46e5;color:#fff}.num{text-align:right;font-weight:bold}.pos{color:#059669}.neg{color:#dc2626}</style></head><body>';
+        echo '<h2>GS Group — Relatório Contábil Completo (' . e($mesRotulo) . ')</h2>';
+        echo '<p>Gerado em ' . date('d/m/Y H:i') . ' por ' . e($usuario['nome']) . '</p>';
+
+        echo '<h3>1. Resumo Financeiro</h3>';
+        echo '<table><tr><th>Receitas</th><th>Despesas</th><th>Saldo Líquido</th><th>Margem</th><th>Gastos Fixos/Mês</th><th>Fixas vs Únicas (Desp.)</th><th>Dívidas a Quitar</th></tr>';
+        echo '<tr><td class="num pos">' . brl($expRec) . '</td><td class="num neg">' . brl($expDesp) . '</td><td class="num">' . brl($expSaldo) . '</td><td class="num">' . number_format($expMargem, 1, ',', '.') . '%</td><td class="num">' . brl($expFixosDesp) . '</td><td>Fixas: ' . brl($expDespFixa) . ' / Únicas: ' . brl($expDespUnica) . '</td><td class="num neg">' . brl($expTotalDividasRest) . '</td></tr></table>';
+
+        if ($expCats) {
+            echo '<h3>2. Despesas por Categoria</h3><table><tr><th>Categoria</th><th class="num">Valor</th><th class="num">%</th></tr>';
+            foreach ($expCats as $cn => $cv) {
+                $p = $expDesp > 0 ? round(($cv / $expDesp) * 100, 1) : 0;
+                echo '<tr><td>' . e($cn) . '</td><td class="num neg">' . brl($cv) . '</td><td class="num">' . number_format($p, 1, ',', '.') . '%</td></tr>';
+            }
+            echo '</table>';
+        }
+
+        echo '<h3>3. Histórico de Fluxo de Caixa (6 meses)</h3><table><tr><th>Mês</th><th class="num">Receitas</th><th class="num">Despesas</th><th class="num">Saldo Líquido</th></tr>';
+        foreach ($expHistLista as $hm) {
+            echo '<tr><td>' . e($hm['label']) . '</td><td class="num pos">' . brl($hm['receitas']) . '</td><td class="num neg">' . brl($hm['despesas']) . '</td><td class="num">' . brl($hm['saldo']) . '</td></tr>';
+        }
+        echo '</table>';
+
+        if ($expFixos) {
+            echo '<h3>4. Gastos & Receitas Fixas Ativos (' . count($expFixos) . ')</h3><table><tr><th>Tipo</th><th>Descrição</th><th>Categoria</th><th>Dia</th><th>Duração</th><th class="num">Valor Mensal</th></tr>';
+            foreach ($expFixos as $ef) {
+                $dur = ($ef['parcelas_total'] !== null && (int) $ef['parcelas_total'] > 0)
+                    ? ('Faltam ' . (int) $ef['parcelas_restantes'] . '/' . (int) $ef['parcelas_total'])
+                    : 'Contínuo';
+                echo '<tr><td>' . ($ef['tipo'] === 'receita' ? 'Receita' : 'Despesa') . '</td><td>' . e($ef['descricao']) . '</td><td>' . e($ef['categoria']) . '</td><td>Dia ' . (int) $ef['dia_vencimento'] . '</td><td>' . e($dur) . '</td><td class="num">' . brl($ef['valor']) . '</td></tr>';
+            }
+            echo '</table>';
+        }
+
+        echo '<h3>5. Projeção do Fluxo de Caixa (' . $expProjMeses . ' meses)</h3>';
+        echo '<table><tr><th>Entradas no Período</th><th>Gastos & Dívidas</th><th>Líquido Médio / Mês</th><th>Líquido Acumulado Final</th></tr>';
+        echo '<tr><td class="num pos">' . brl($expProjTotRec) . '</td><td class="num neg">' . brl($expProjTotDesp) . '</td><td class="num">' . brl($expProjMediaLiq) . '</td><td class="num">' . brl($expProjAcum) . '</td></tr></table>';
+        echo '<table><tr><th>Mês</th><th class="num">Entradas</th><th class="num">Gastos</th><th class="num">Líquido do Mês</th><th class="num">Líquido Acumulado</th><th>Quitações</th></tr>';
+        foreach ($expProjLista as $pr) {
+            echo '<tr><td>' . e($pr['label']) . '</td><td class="num pos">' . brl($pr['entradas']) . '</td><td class="num neg">' . brl($pr['gastos']) . '</td><td class="num">' . brl($pr['liquido']) . '</td><td class="num">' . brl($pr['acumulado']) . '</td><td>' . e($pr['quitadas'] ? implode(', ', $pr['quitadas']) : '') . '</td></tr>';
+        }
+        echo '</table>';
+
+        echo '<h3>6. Lançamentos do Mês (' . count($linhas) . ')</h3>';
+        echo '<table><tr><th>Data</th><th>Tipo</th><th>Frequência</th><th>Categoria</th><th>Descrição</th><th>Status</th><th class="num">Valor (R$)</th><th>Autor</th></tr>';
         foreach ($linhas as $ln) {
-            echo '<tr><td>' . date('d/m/Y', strtotime($ln['data_ref'])) . '</td><td>' . ($ln['tipo'] === 'receita' ? 'Receita' : 'Despesa') . '</td><td>' . e($ln['categoria']) . '</td><td>' . e($ln['descricao']) . '</td><td>' . ($ln['status'] === 'pago' ? 'Pago' : 'Pendente') . '</td><td class="num">' . ($ln['tipo'] === 'receita' ? '' : '-') . number_format((float) $ln['valor'], 2, ',', '.') . '</td><td>' . e($ln['autor']) . '</td></tr>';
+            $fr = !empty($ln['fixo_id']) ? 'Fixa' : 'Única';
+            echo '<tr><td>' . date('d/m/Y', strtotime($ln['data_ref'])) . '</td><td>' . ($ln['tipo'] === 'receita' ? 'Receita' : 'Despesa') . '</td><td>' . $fr . '</td><td>' . e($ln['categoria']) . '</td><td>' . e($ln['descricao']) . '</td><td>' . ($ln['status'] === 'pago' ? 'Pago' : 'Pendente') . '</td><td class="num">' . ($ln['tipo'] === 'receita' ? '' : '-') . number_format((float) $ln['valor'], 2, ',', '.') . '</td><td>' . e($ln['autor']) . '</td></tr>';
         }
         echo '</table></body></html>';
         exit;
@@ -318,10 +579,10 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
         </div>
 
         <div class="kpis">
-            <div class="kpi rec"><span>Receitas</span><strong><?= brl($expRec) ?></strong><small>A receber: <?= brl($expPendRec) ?></small></div>
-            <div class="kpi desp"><span>Despesas</span><strong><?= brl($expDesp) ?></strong><small>A pagar: <?= brl($expPendDesp) ?></small></div>
+            <div class="kpi rec"><span>Receitas</span><strong><?= brl($expRec) ?></strong><small>Fixas: <?= brl($expRecFixa) ?> · Únicas: <?= brl($expRecUnica) ?> · A receber: <?= brl($expPendRec) ?></small></div>
+            <div class="kpi desp"><span>Despesas</span><strong><?= brl($expDesp) ?></strong><small>Fixas: <?= brl($expDespFixa) ?> · Únicas: <?= brl($expDespUnica) ?> · A pagar: <?= brl($expPendDesp) ?></small></div>
             <div class="kpi"><span>Saldo Líquido</span><strong class="<?= $expSaldo >= 0 ? 'pos' : 'neg' ?>"><?= brl($expSaldo) ?></strong><small>Margem: <?= number_format($expMargem, 1, ',', '.') ?>%</small></div>
-            <div class="kpi fixo"><span>Gastos Fixos/Mês</span><strong><?= brl($expFixosDesp) ?></strong><small>Anual: <?= brl($expFixosDesp * 12) ?></small></div>
+            <div class="kpi fixo"><span>Gastos Fixos/Mês</span><strong><?= brl($expFixosDesp) ?></strong><small>Anual: <?= brl($expFixosDesp * 12) ?> · <?= number_format($expCompromPct, 1, ',', '.') ?>% da rec.</small></div>
         </div>
 
         <?php if ($expCats): ?>
@@ -337,10 +598,38 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
             <?php endforeach; ?>
         <?php endif; ?>
 
+        <?php if ($expCatsRec): ?>
+            <h2>📈 Receitas por Categoria</h2>
+            <?php foreach ($expCatsRec as $cn => $cv):
+                $pct = $expRec > 0 ? round(($cv / $expRec) * 100, 1) : 0;
+            ?>
+                <div class="cat-row">
+                    <span class="cat-nome"><?= e($cn) ?></span>
+                    <span class="cat-bar"><i style="width:<?= min(100, $pct) ?>%; background:linear-gradient(90deg,#10b981,#06b6d4)"></i></span>
+                    <span class="cat-val"><?= brl($cv) ?> (<?= number_format($pct, 1, ',', '.') ?>%)</span>
+                </div>
+            <?php endforeach; ?>
+        <?php endif; ?>
+
+        <h2>📊 Histórico de Fluxo de Caixa (Últimos 6 meses)</h2>
+        <table>
+            <thead><tr><th>Mês</th><th class="num">Receitas</th><th class="num">Despesas</th><th class="num">Saldo Líquido</th></tr></thead>
+            <tbody>
+                <?php foreach ($expHistLista as $hm): ?>
+                    <tr>
+                        <td><strong><?= e($hm['label']) ?></strong></td>
+                        <td class="num pos"><?= brl($hm['receitas']) ?></td>
+                        <td class="num neg"><?= brl($hm['despesas']) ?></td>
+                        <td class="num <?= $hm['saldo'] >= 0 ? 'pos' : 'neg' ?>"><?= brl($hm['saldo']) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+
         <?php if ($expFixos): ?>
-            <h2>🔁 Gastos & Dívidas Fixas Ativos (<?= count($expFixos) ?>)</h2>
+            <h2>🔁 Gastos & Receitas Fixas Ativos (<?= count($expFixos) ?>)<?= $expQtdDividas > 0 ? ' · Dívidas a quitar: ' . brl($expTotalDividasRest) : '' ?></h2>
             <table>
-                <thead><tr><th>Descrição</th><th>Categoria</th><th>Dia</th><th>Duração</th><th class="num">Valor</th></tr></thead>
+                <thead><tr><th>Tipo</th><th>Descrição</th><th>Categoria</th><th>Dia</th><th>Duração</th><th class="num">Valor</th></tr></thead>
                 <tbody>
                     <?php foreach ($expFixos as $ef):
                         $dur = ($ef['parcelas_total'] !== null && (int) $ef['parcelas_total'] > 0)
@@ -348,6 +637,7 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
                             : 'Contínuo';
                     ?>
                         <tr>
+                            <td><?= $ef['tipo'] === 'receita' ? 'Receita' : 'Despesa' ?></td>
                             <td><?= e($ef['descricao']) ?></td>
                             <td><?= e($ef['categoria']) ?></td>
                             <td>Dia <?= (int) $ef['dia_vencimento'] ?></td>
@@ -359,21 +649,50 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
             </table>
         <?php endif; ?>
 
+        <h2>📈 Projeção do Fluxo de Caixa (<?= $expProjMeses ?> meses — Soma do Líquido Mensal)</h2>
+        <div class="kpis" style="margin-bottom:12px">
+            <div class="kpi rec"><span>Entradas no período</span><strong><?= brl($expProjTotRec) ?></strong></div>
+            <div class="kpi desp"><span>Gastos & dívidas</span><strong><?= brl($expProjTotDesp) ?></strong></div>
+            <div class="kpi"><span>Líquido médio / mês</span><strong class="<?= $expProjMediaLiq >= 0 ? 'pos' : 'neg' ?>"><?= brl($expProjMediaLiq) ?></strong></div>
+            <div class="kpi fixo"><span>Líquido acumulado final</span><strong class="<?= $expProjAcum >= 0 ? 'pos' : 'neg' ?>"><?= brl($expProjAcum) ?></strong></div>
+        </div>
+        <table>
+            <thead><tr><th>Mês</th><th class="num">Entradas</th><th class="num">Gastos</th><th class="num">Líquido do mês</th><th class="num">Líquido acumulado</th></tr></thead>
+            <tbody>
+                <?php foreach ($expProjLista as $pr): ?>
+                    <tr>
+                        <td><strong><?= e($pr['label']) ?></strong><?= $pr['quitadas'] ? ' <small style="color:#059669">(Quita: ' . e(implode(', ', $pr['quitadas'])) . ')</small>' : '' ?></td>
+                        <td class="num pos"><?= brl($pr['entradas']) ?></td>
+                        <td class="num neg"><?= brl($pr['gastos']) ?></td>
+                        <td class="num <?= $pr['liquido'] >= 0 ? 'pos' : 'neg' ?>"><?= brl($pr['liquido']) ?></td>
+                        <td class="num <?= $pr['acumulado'] >= 0 ? 'pos' : 'neg' ?>"><?= brl($pr['acumulado']) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+
         <h2>📋 Lançamentos do Mês (<?= count($linhas) ?>)</h2>
         <table>
-            <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Status</th><th class="num">Valor</th></tr></thead>
+            <thead><tr><th>Data</th><th>Descrição</th><th>Frequência</th><th>Categoria</th><th>Status</th><th class="num">Valor</th></tr></thead>
             <tbody>
-                <?php foreach ($linhas as $ln): ?>
+                <?php foreach ($linhas as $ln):
+                    $ehFixL = !empty($ln['fixo_id']);
+                    $freqL = $ehFixL ? 'Fixa' : 'Única';
+                    if ($ehFixL && $ln['fx_total'] !== null && (int) $ln['fx_total'] > 0) {
+                        $freqL .= ' (' . (int) ($ln['fx_restantes'] ?? 0) . '/' . (int) $ln['fx_total'] . ')';
+                    }
+                ?>
                     <tr>
                         <td><?= date('d/m/Y', strtotime($ln['data_ref'])) ?></td>
-                        <td><?= e($ln['descricao']) ?></td>
+                        <td><?= e($ln['descricao']) ?><div style="font-size:.7rem;color:var(--exp-suave)">por <?= e($ln['autor']) ?></div></td>
+                        <td><?= e($freqL) ?></td>
                         <td><?= e($ln['categoria']) ?></td>
                         <td><?= $ln['status'] === 'pago' ? 'Pago' : 'Pendente' ?></td>
                         <td class="num <?= $ln['tipo'] === 'receita' ? 'pos' : 'neg' ?>"><?= $ln['tipo'] === 'receita' ? '+ ' : '− ' ?><?= brl($ln['valor']) ?></td>
                     </tr>
                 <?php endforeach; ?>
                 <?php if (!$linhas): ?>
-                    <tr><td colspan="5" style="text-align:center;color:#64748b">Nenhum lançamento registrado neste mês.</td></tr>
+                    <tr><td colspan="6" style="text-align:center;color:#64748b">Nenhum lançamento registrado neste mês.</td></tr>
                 <?php endif; ?>
             </tbody>
         </table>
@@ -403,12 +722,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $acao = $_POST['acao'] ?? '';
 
         if ($acao === 'criar_lancamento') {
-            $tipo      = ($_POST['tipo'] ?? '') === 'receita' ? 'receita' : 'despesa';
-            $categoria = trim($_POST['categoria'] ?? 'Outros') ?: 'Outros';
-            $descricao = trim($_POST['descricao'] ?? '');
-            $valor     = parse_valor_brl($_POST['valor'] ?? '0');
-            $dataRef   = trim($_POST['data_ref'] ?? date('Y-m-d'));
-            $status    = ($_POST['status'] ?? '') === 'pendente' ? 'pendente' : 'pago';
+            $tipo       = ($_POST['tipo'] ?? '') === 'receita' ? 'receita' : 'despesa';
+            $categoria  = trim($_POST['categoria'] ?? 'Outros') ?: 'Outros';
+            $descricao  = trim($_POST['descricao'] ?? '');
+            $valor      = parse_valor_brl($_POST['valor'] ?? '0');
+            $dataRef    = trim($_POST['data_ref'] ?? date('Y-m-d'));
+            $status     = ($_POST['status'] ?? '') === 'pendente' ? 'pendente' : 'pago';
+            $frequencia = ($_POST['frequencia'] ?? 'unico') === 'fixo' ? 'fixo' : 'unico';
+            $parcRaw    = trim((string) ($_POST['parcelas_total'] ?? ''));
+            $parcelas   = ($frequencia === 'fixo' && $parcRaw !== '' && (int) $parcRaw > 0) ? min(360, (int) $parcRaw) : null;
 
             if ($descricao === '') {
                 $erro = 'Informe uma descrição para o lançamento.';
@@ -417,9 +739,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataRef)) {
                 $erro = 'Data inválida.';
             } else {
-                $pdo->prepare('INSERT INTO contabil_lancamentos (usuario_id, tipo, categoria, descricao, valor, data_ref, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
-                    ->execute([$uid, $tipo, mb_substr($categoria, 0, 60), mb_substr($descricao, 0, 160), $valor, $dataRef, $status]);
-                voltar_contabil('Lançamento registrado com sucesso!', substr($dataRef, 0, 7), $filtro);
+                $catLimpa  = mb_substr($categoria, 0, 60);
+                $descLimpa = mb_substr($descricao, 0, 160);
+                $fixoId    = null;
+
+                if ($frequencia === 'fixo') {
+                    $diaVenc   = max(1, min(31, (int) substr($dataRef, 8, 2)));
+                    $restantes = $parcelas !== null
+                        ? ($status === 'pago' ? max(0, $parcelas - 1) : $parcelas)
+                        : null;
+                    $ativoFx   = ($restantes !== null && $restantes === 0) ? 0 : 1;
+
+                    $stFx = $pdo->prepare('INSERT INTO contabil_fixos (usuario_id, tipo, categoria, descricao, valor, dia_vencimento, parcelas_total, parcelas_restantes, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id');
+                    $stFx->execute([$uid, $tipo, $catLimpa, mb_substr($descLimpa, 0, 140), $valor, $diaVenc, $parcelas, $restantes, $ativoFx]);
+                    $fixoId = (int) $stFx->fetchColumn();
+                }
+
+                $pdo->prepare('INSERT INTO contabil_lancamentos (usuario_id, tipo, categoria, descricao, valor, data_ref, status, fixo_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$uid, $tipo, $catLimpa, $descLimpa, $valor, $dataRef, $status, $fixoId]);
+
+                $msgOk = $frequencia === 'fixo'
+                    ? ('Lançamento fixo registrado' . ($parcelas !== null ? " ({$parcelas}x)" : ' (mensal automático)') . '!')
+                    : 'Lançamento único registrado com sucesso!';
+                voltar_contabil($msgOk, substr($dataRef, 0, 7), $filtro);
             }
 
         } elseif ($acao === 'alternar_status') {
@@ -607,27 +949,47 @@ foreach ($despesasPorCat as $cNome => $cVal) {
     $dadosGraficoCats[] = ['categoria' => $cNome, 'valor' => round($cVal, 2)];
 }
 
+// Identifica fixos que já possuem lançamento pendente neste mês (já contabilizados no saldo do mês, mas ainda não decrementaram parcelas_restantes)
+$fixosPendentesMes = [];
+$receitaAvulsaMes  = 0.0;
+$despesaAvulsaMes  = 0.0;
+foreach ($lancamentosMes as $lm) {
+    $fidLm = (int) ($lm['fixo_id'] ?? 0);
+    if ($fidLm > 0) {
+        if ($lm['status'] === 'pendente') {
+            $fixosPendentesMes[$fidLm] = true;
+        }
+    } else {
+        if ($lm['tipo'] === 'receita') $receitaAvulsaMes += (float) $lm['valor'];
+        else $despesaAvulsaMes += (float) $lm['valor'];
+    }
+}
+
 $fixosProjecao = [];
 $qtdDividasAtivas = 0;
 $totalDividasRestante = 0.0;
 foreach ($listaFixos as $fx) {
     if ((int) $fx['ativo'] !== 1) continue;
+    $fid = (int) $fx['id'];
     $rest = ($fx['parcelas_total'] !== null && (int) $fx['parcelas_total'] > 0)
         ? (int) ($fx['parcelas_restantes'] ?? $fx['parcelas_total'])
         : null;
-    if ($fx['tipo'] !== 'receita' && $rest !== null && $rest > 0) {
+    // Evita cobrar em dobro a parcela pendente que já entrou no saldo do mês atual
+    $restFuturo = ($rest !== null && !empty($fixosPendentesMes[$fid])) ? max(0, $rest - 1) : $rest;
+    if ($fx['tipo'] !== 'receita' && $restFuturo !== null && $restFuturo > 0) {
         $qtdDividasAtivas++;
-        $totalDividasRestante += (float) $fx['valor'] * $rest;
+        $totalDividasRestante += (float) $fx['valor'] * $restFuturo;
     }
     $fixosProjecao[] = [
         'tipo'      => $fx['tipo'],
         'descricao' => $fx['descricao'],
         'valor'     => (float) $fx['valor'],
-        'restantes' => $rest,
+        'restantes' => $restFuturo,
     ];
 }
+$receitaVarProj  = round($receitaAvulsaMes, 2);
 $receitaBaseProj = round($totalReceitas > 0 ? $totalReceitas : $fixosReceitaMensal, 2);
-$gastoVarProj    = round(max(0.0, $totalDespesas - $fixosDespesaMensal), 2);
+$gastoVarProj    = round($despesaAvulsaMes, 2);
 
 // Saldo real acumulado em caixa até o fim do mês selecionado
 $sCaixa = $pdo->prepare("SELECT
@@ -658,6 +1020,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
             'mesAtual'     => $mesAtual,
             'fixosProj'    => $fixosProjecao,
             'receitaBase'  => $receitaBaseProj,
+            'receitaVar'   => $receitaVarProj,
             'gastoVarBase' => $gastoVarProj,
             'saldoCaixa'   => $saldoCaixaReal,
         ], JSON_UNESCAPED_UNICODE) ?></script>
@@ -795,6 +1158,15 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                             <option value="pago">✅ Pago / Recebido</option>
                             <option value="pendente">⏳ Pendente</option>
                         </select>
+                    </label>
+                    <label>Frequência
+                        <select name="frequencia" id="lanc-frequencia">
+                            <option value="unico">1️⃣ Único (avulso)</option>
+                            <option value="fixo">🔁 Fixo (mensal)</option>
+                        </select>
+                    </label>
+                    <label id="lanc-parcelas-wrap" hidden>Parcelas (opcional)
+                        <input type="number" name="parcelas_total" id="lanc-parcelas" min="1" max="360" placeholder="Contínuo (vazio)">
                     </label>
                 </div>
 
@@ -949,18 +1321,19 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                                     <td>
                                         <strong><?= e($l['descricao']) ?></strong>
                                         <?php if (!empty($l['fixo_id'])): ?>
+                                            <span class="pill" style="margin-left:6px; font-size:.7rem">🔁 Fixa</span>
                                             <?php if ($l['fx_total'] !== null && (int) $l['fx_total'] > 0):
                                                 $rL = (int) ($l['fx_restantes'] ?? 0);
                                                 $tL = (int) $l['fx_total'];
                                             ?>
                                                 <?php if ($rL <= 0): ?>
-                                                    <span class="pill ok-pill" style="margin-left:6px; font-size:.7rem">✅ Quitado (<?= $tL ?>/<?= $tL ?>)</span>
+                                                    <span class="pill ok-pill" style="margin-left:4px; font-size:.7rem">✅ Quitado (<?= $tL ?>/<?= $tL ?>)</span>
                                                 <?php else: ?>
-                                                    <span class="pill divida-pill" style="margin-left:6px; font-size:.7rem">⏳ Faltam <?= $rL ?>/<?= $tL ?></span>
+                                                    <span class="pill divida-pill" style="margin-left:4px; font-size:.7rem">⏳ Faltam <?= $rL ?>/<?= $tL ?></span>
                                                 <?php endif; ?>
-                                            <?php else: ?>
-                                                <span class="pill" style="margin-left:6px; font-size:.7rem">🔁 Fixo</span>
                                             <?php endif; ?>
+                                        <?php else: ?>
+                                            <span class="pill" style="margin-left:6px; font-size:.7rem; opacity:.85">1️⃣ Única</span>
                                         <?php endif; ?>
                                         <div class="suave" style="font-size:.75rem">por <?= e($l['autor_nome']) ?></div>
                                     </td>
@@ -1012,29 +1385,27 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                 <div>
                     <h2>📈 Projeção do Fluxo de Caixa (Lucro × Gasto × Meses)</h2>
                     <p class="suave" style="font-size:.84rem">
-                        Puxado direto do seu fluxo de caixa: caixa atual de <strong><?= brl($saldoCaixaReal) ?></strong>, entradas de <strong><?= brl($receitaBaseProj) ?>/mês</strong><?= $qtdDividasAtivas > 0 ? (' e <strong>' . $qtdDividasAtivas . ' dívida(s)</strong> somando ' . brl($totalDividasRestante) . ' a quitar') : '' ?>.
+                        Soma direta do líquido que sobra mês a mês: entradas de <strong><?= brl($receitaBaseProj) ?>/mês</strong><?= $qtdDividasAtivas > 0 ? (' e <strong>' . $qtdDividasAtivas . ' dívida(s)</strong> somando ' . brl($totalDividasRestante) . ' a quitar') : '' ?>.
                     </p>
                 </div>
                 <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap">
                     <div class="grafico-legenda-inline">
-                        <span><i style="background:#10b981"></i> Caixa acumulado</span>
-                        <span><i style="background:#4f46e5"></i> Lucro/mês</span>
+                        <span><i style="background:#10b981"></i> Líquido acumulado</span>
+                        <span><i style="background:#4f46e5"></i> Líquido/mês</span>
                         <span><i style="background:#ef4444"></i> Gasto/mês</span>
                     </div>
-                    <select id="proj-meses" aria-label="Período da projeção" style="width:auto; padding:6px 12px; font-size:.84rem">
-                        <option value="3">3 meses</option>
-                        <option value="6">6 meses</option>
-                        <option value="12" selected>12 meses</option>
-                        <option value="24">24 meses</option>
-                    </select>
+                    <label style="display:inline-flex; align-items:center; gap:6px; font-size:.82rem; color:var(--texto-suave); margin:0">
+                        Meses:
+                        <input type="number" id="proj-meses" min="1" max="120" value="12" aria-label="Quantidade de meses da projeção" style="width:74px; padding:5px 8px; font-size:.84rem; text-align:center">
+                    </label>
                 </div>
             </div>
 
             <div class="proj-resumo-grid">
                 <div class="proj-stat"><span>Entradas no período</span><strong id="proj-tot-rec" class="val-pos">—</strong></div>
                 <div class="proj-stat"><span>Gastos & dívidas</span><strong id="proj-tot-desp" class="val-neg">—</strong></div>
-                <div class="proj-stat"><span>Caixa projetado final</span><strong id="proj-tot-lucro">—</strong></div>
-                <div class="proj-stat"><span>Lucro médio / mês</span><strong id="proj-med-lucro">—</strong></div>
+                <div class="proj-stat"><span>Líquido médio / mês</span><strong id="proj-med-lucro">—</strong></div>
+                <div class="proj-stat"><span>Líquido acumulado final</span><strong id="proj-tot-lucro">—</strong></div>
             </div>
 
             <div class="canvas-wrap">
@@ -1049,9 +1420,9 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                             <tr>
                                 <th>Mês</th>
                                 <th style="text-align:right">Entradas</th>
-                                <th style="text-align:right">Gastos (Fixos + Dívidas)</th>
-                                <th style="text-align:right">Lucro do mês</th>
-                                <th style="text-align:right">Caixa acumulado</th>
+                                <th style="text-align:right">Gastos (Fixos + Variáveis)</th>
+                                <th style="text-align:right">Líquido do mês</th>
+                                <th style="text-align:right">Líquido acumulado</th>
                             </tr>
                         </thead>
                         <tbody id="proj-tabela-corpo"></tbody>
@@ -1111,6 +1482,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
         var mesAtualRef = <?= json_encode($mesAtual) ?>;
         var fixosProj  = [];
         var receitaBaseDados  = <?= json_encode($receitaBaseProj) ?>;
+        var receitaVarDados   = <?= json_encode($receitaVarProj) ?>;
         var gastoVarBaseDados = <?= json_encode($gastoVarProj) ?>;
         var saldoCaixaDados   = <?= json_encode($saldoCaixaReal) ?>;
         var carregando = false;
@@ -1125,6 +1497,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                 if (d.mesAtual) mesAtualRef = d.mesAtual;
                 fixosProj   = d.fixosProj || [];
                 if (typeof d.receitaBase === 'number') receitaBaseDados = d.receitaBase;
+                if (typeof d.receitaVar === 'number') receitaVarDados = d.receitaVar;
                 if (typeof d.gastoVarBase === 'number') gastoVarBaseDados = d.gastoVarBase;
                 if (typeof d.saldoCaixa === 'number') saldoCaixaDados = d.saldoCaixa;
             } catch (e) {}
@@ -1164,12 +1537,49 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                 });
             }
 
+            var selFreq  = document.getElementById('lanc-frequencia');
+            var wrapParc = document.getElementById('lanc-parcelas-wrap');
+            var inpParc  = document.getElementById('lanc-parcelas');
+            if (selFreq && wrapParc) {
+                function atualizarFreq() {
+                    var ehFixo = selFreq.value === 'fixo';
+                    wrapParc.hidden = !ehFixo;
+                    if (!ehFixo && inpParc) inpParc.value = '';
+                }
+                selFreq.addEventListener('change', atualizarFreq);
+                atualizarFreq();
+            }
+
             ['calc-rateio-val','calc-rateio-qtd','calc-pct-val','calc-pct-taxa','calc-meta-mes','calc-meta-qtd'].forEach(function (id) {
                 var el = document.getElementById(id);
                 if (el) el.addEventListener('input', atualizarCalc);
             });
             var selProj = document.getElementById('proj-meses');
-            if (selProj) selProj.addEventListener('change', desenharProjecao);
+            if (selProj) {
+                try {
+                    var mSalvo = parseInt(localStorage.getItem('contabil_proj_meses_v1') || '', 10);
+                    if (mSalvo >= 1 && mSalvo <= 120) selProj.value = String(mSalvo);
+                } catch (e) {}
+                var sincronizarLinksExport = function () {
+                    var mVal = Math.min(120, Math.max(1, parseInt(selProj.value, 10) || 12));
+                    document.querySelectorAll('a[href*="exportar="]').forEach(function (a) {
+                        var h = a.getAttribute('href') || '';
+                        h = h.replace(/([&?])proj_meses=\d+/g, '');
+                        a.setAttribute('href', h + (h.indexOf('?') === -1 ? '?' : '&') + 'proj_meses=' + mVal);
+                    });
+                };
+                var aoMudarMeses = function () {
+                    var v = parseInt(selProj.value, 10);
+                    if (!isNaN(v) && v >= 1 && v <= 120) {
+                        try { localStorage.setItem('contabil_proj_meses_v1', String(v)); } catch (e) {}
+                    }
+                    sincronizarLinksExport();
+                    desenharProjecao();
+                };
+                sincronizarLinksExport();
+                selProj.addEventListener('input', aoMudarMeses);
+                selProj.addEventListener('change', aoMudarMeses);
+            }
 
             // Persiste estado aberto/fechado das abas retráteis e redesenha gráficos ao abrir
             var CHAVE_SEC = 'contabil_secoes_v1';
@@ -1346,8 +1756,8 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
             var tbody  = document.getElementById('proj-tabela-corpo');
             if (!canvas || !tbody) return;
 
-            var qtdMeses = Math.max(1, parseInt((document.getElementById('proj-meses') || {}).value || '12', 10));
-            var recBase  = Math.max(0, Number(receitaBaseDados) || 0);
+            var qtdMeses = Math.min(120, Math.max(1, parseInt((document.getElementById('proj-meses') || {}).value || '12', 10) || 12));
+            var recVar   = Math.max(0, Number(receitaVarDados) || 0);
             var gastoVar = Math.max(0, Number(gastoVarBaseDados) || 0);
 
             var nomesM = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
@@ -1355,9 +1765,9 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
             var anoIni = parseInt(partes[0], 10) || 2026;
             var mesIni = (parseInt(partes[1], 10) || 1) - 1;
 
-            var pontos = [];
-            var acumulado = Number(saldoCaixaDados) || 0;
+            var acumulado = 0;
             var totRec = 0, totDesp = 0, totLucroPeriodo = 0;
+            var pontos = [];
 
             for (var i = 1; i <= qtdMeses; i++) {
                 var dt = new Date(anoIni, mesIni + i, 1);
@@ -1378,7 +1788,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                     }
                 });
 
-                var recMes   = Math.max(recBase, fixRecMes);
+                var recMes   = fixRecMes + recVar;
                 var despMes  = fixDespMes + gastoVar;
                 var lucroMes = recMes - despMes;
                 acumulado   += lucroMes;
@@ -1395,14 +1805,16 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
             var elMed = document.getElementById('proj-med-lucro');
             if (elRec) elRec.textContent = fmtBrl(totRec);
             if (elDesp) elDesp.textContent = fmtBrl(totDesp);
+            if (elMed) {
+                var medMes = totLucroPeriodo / qtdMeses;
+                elMed.textContent = fmtBrl(medMes);
+                elMed.className = medMes >= 0 ? 'val-pos' : 'val-neg';
+                elMed.title = 'Média do saldo líquido que sobra por mês';
+            }
             if (elLuc) {
                 elLuc.textContent = fmtBrl(acumulado);
                 elLuc.className = acumulado >= 0 ? 'val-pos' : 'val-neg';
-            }
-            if (elMed) {
-                var med = totLucroPeriodo / qtdMeses;
-                elMed.textContent = fmtBrl(med);
-                elMed.className = med >= 0 ? 'val-pos' : 'val-neg';
+                elLuc.title = 'Soma do líquido mensal em ' + qtdMeses + ' meses (Entradas − Gastos)';
             }
 
             tbody.innerHTML = pontos.map(function (p) {
@@ -1418,8 +1830,9 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                      + '</tr>';
             }).join('');
 
+            var w = canvas.parentElement.clientWidth;
+            if (!w || w < 60) return; // Evita desenhar deformado enquanto a aba retrátil estiver fechada
             var dpr = window.devicePixelRatio || 1;
-            var w = canvas.parentElement.clientWidth || 680;
             var h = 250;
             canvas.width = w * dpr;
             canvas.height = h * dpr;
@@ -1432,23 +1845,32 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
 
             var txtCor  = corCss('--texto-suave', '#64748b');
             var gridCor = corCss('--borda', '#e2e8f0');
-            var padL = 74, padR = 18, padT = 18, padB = 34;
+            var padL = 84, padR = 18, padT = 18, padB = 34;
             var plotW = Math.max(80, w - padL - padR);
             var plotH = h - padT - padB;
 
-            var minVal = 0, maxVal = 100;
+            var minVal = 0;
+            var maxVal = 100;
             pontos.forEach(function (p) {
                 minVal = Math.min(minVal, p.acum, p.lucro, 0);
                 maxVal = Math.max(maxVal, p.acum, p.desp, p.lucro, 100);
             });
-            var span = Math.max(100, (maxVal - minVal) * 1.15);
-            maxVal = minVal + span;
+            var margem = Math.max(50, (maxVal - minVal) * 0.12);
+            if (minVal < 0) minVal -= margem;
+            maxVal += margem;
 
             function yPara(v) {
                 return padT + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
             }
             function xPara(idx) {
                 return pontos.length === 1 ? (padL + plotW / 2) : (padL + (plotW * idx / (pontos.length - 1)));
+            }
+            function fmtEixo(v) {
+                var abs = Math.abs(v);
+                var sin = v < 0 ? '-' : '';
+                if (abs >= 1000000) return sin + 'R$ ' + (abs / 1000000).toFixed(1).replace('.', ',') + 'M';
+                if (abs >= 100000)  return sin + 'R$ ' + Math.round(abs / 1000) + 'k';
+                return sin + 'R$ ' + Math.round(abs).toLocaleString('pt-BR');
             }
 
             ctx.font = '11px system-ui, -apple-system, sans-serif';
@@ -1463,10 +1885,22 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                 ctx.lineTo(w - padR, yG);
                 ctx.stroke();
                 ctx.textAlign = 'right';
-                ctx.fillText('R$ ' + Math.round(vG).toLocaleString('pt-BR'), padL - 8, yG + 4);
+                ctx.fillText(fmtEixo(vG), padL - 8, yG + 4);
+            }
+            if (minVal < 0 && maxVal > 0) {
+                var yZero = yPara(0);
+                ctx.save();
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+                ctx.setLineDash([3, 3]);
+                ctx.beginPath();
+                ctx.moveTo(padL, yZero);
+                ctx.lineTo(w - padR, yZero);
+                ctx.stroke();
+                ctx.restore();
             }
 
-            // Área suave sob lucro acumulado
+            // Área suave sob caixa acumulado até a linha de R$ 0
+            var yBaseArea = yPara(Math.min(maxVal, Math.max(minVal, 0)));
             var grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
             grad.addColorStop(0, 'rgba(16, 185, 129, 0.24)');
             grad.addColorStop(1, 'rgba(16, 185, 129, 0.01)');
@@ -1475,8 +1909,8 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                 var x = xPara(i), y = yPara(p.acum);
                 if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
             });
-            ctx.lineTo(xPara(pontos.length - 1), yPara(Math.max(0, minVal)));
-            ctx.lineTo(xPara(0), yPara(Math.max(0, minVal)));
+            ctx.lineTo(xPara(pontos.length - 1), yBaseArea);
+            ctx.lineTo(xPara(0), yBaseArea);
             ctx.closePath();
             ctx.fillStyle = grad;
             ctx.fill();
@@ -1505,7 +1939,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
             desenharLinha('lucro', '#4f46e5', false);
             desenharLinha('acum', '#10b981', false);
 
-            var passoLabel = pontos.length > 14 ? 2 : 1;
+            var passoLabel = Math.max(1, Math.ceil(pontos.length / 12));
             ctx.fillStyle = txtCor;
             ctx.textAlign = 'center';
             pontos.forEach(function (p, i) {

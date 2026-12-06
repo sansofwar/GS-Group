@@ -45,9 +45,6 @@ $emMais = in_array($pagina, ['admin', 'download', 'atualizacoes'], true);
             <a href="anotacoes.php" class="<?= in_array($pagina, ['anotacoes', 'lembretes'], true) ? 'ativo' : '' ?>" title="Anotações e Lembretes">
                 🗒️ Notas<?php if ($lembUrgentes > 0): ?> <span class="badge-alerta" title="<?= $lembUrgentes ?> lembrete(s) urgente(s)"><?= $lembUrgentes ?></span><?php endif; ?>
             </a>
-            <a href="amigos.php" class="<?= $pagina === 'amigos' ? 'ativo' : '' ?>">
-                👥 Amigos<?php if ($pedAmizadeNav > 0): ?> <span class="badge-alerta"><?= $pedAmizadeNav ?></span><?php elseif ($amigosOnlineNav > 0): ?> <span class="badge-online" title="<?= $amigosOnlineNav ?> amigo(s) online"><?= $amigosOnlineNav ?></span><?php endif; ?>
-            </a>
             <?php if (pode($usuario, 'acesso_contabil')): ?>
                 <a href="contabil.php" class="<?= $pagina === 'contabil' ? 'ativo' : '' ?>">💰 Contábil</a>
             <?php endif; ?>
@@ -78,7 +75,7 @@ $emMais = in_array($pagina, ['admin', 'download', 'atualizacoes'], true);
             <span id="update-btn-txt">🔄 Atualizar</span>
         </button>
         <button type="button" id="notif-btn" class="notif-btn" title="Central de notificações e convites" aria-expanded="false">
-            🔔<span id="notif-count" class="notif-count" <?= $totalNotif > 0 ? '' : 'hidden' ?>><?= $totalNotif ?></span>
+            🔔<span id="notif-count" class="notif-count" <?= $totalNotif > 0 ? '' : 'hidden' ?>><?= $totalNotif > 0 ? $totalNotif : '' ?></span>
         </button>
         <span id="tema-slot"></span>
         <a href="perfil.php" class="avatar-link <?= $pagina === 'perfil' ? 'ativo' : '' ?>" title="Meu perfil">
@@ -114,3 +111,40 @@ $emMais = in_array($pagina, ['admin', 'download', 'atualizacoes'], true);
 </aside>
 
 <script src="notificacoes.js?v=<?= filemtime(__DIR__ . '/notificacoes.js') ?>"></script>
+
+<?php if (isset($usuario['id'])): ?>
+<!-- Barra retrátil de Amigos e Chat integrado estilo Facebook -->
+<div id="fb-dock" class="fb-dock" data-csrf="<?= e(csrf_token()) ?>" data-uid="<?= (int) $usuario['id'] ?>">
+    <div id="fb-chats-wrap" class="fb-chats-wrap" aria-label="Conversas abertas"></div>
+
+    <section id="fb-amigos-box" class="fb-amigos-box" aria-label="Barra de amigos">
+        <div class="fb-amigos-topo" id="fb-amigos-topo">
+            <a href="amigos.php" class="fb-amigos-link<?= $pagina === 'amigos' ? ' ativo' : '' ?>" title="Abrir página Todos os Amigos">
+                👥 Amigos
+            </a>
+            <button type="button" id="fb-amigos-toggle" class="fb-amigos-toggle" aria-expanded="false" title="Expandir ou recolher lista de amigos">
+                <span id="fb-online-pill" class="fb-online-pill" <?= $amigosOnlineNav > 0 ? '' : 'hidden' ?> title="Amigos online agora">
+                    <span class="fb-dot-on"></span>
+                    <span id="fb-online-qtd"><?= $amigosOnlineNav > 0 ? $amigosOnlineNav : '' ?></span>
+                </span>
+                <span id="fb-unread-badge" class="fb-badge-msg" hidden></span>
+                <span id="fb-ped-badge" class="fb-badge-ped" <?= $pedAmizadeNav > 0 ? '' : 'hidden' ?> title="Pedidos de amizade pendentes"><?= $pedAmizadeNav > 0 ? $pedAmizadeNav : '' ?></span>
+                <span class="fb-seta" id="fb-amigos-seta">▴</span>
+            </button>
+        </div>
+
+        <div id="fb-amigos-corpo" class="fb-amigos-corpo" hidden>
+            <div class="fb-amigos-busca">
+                <input type="search" id="fb-busca-input" placeholder="🔍 Buscar amigo..." autocomplete="off">
+            </div>
+            <div id="fb-amigos-lista" class="fb-amigos-lista">
+                <p class="fb-vazio">Carregando amigos...</p>
+            </div>
+            <div class="fb-amigos-rodape">
+                <a href="amigos.php" class="fb-ver-todos">👥 Todos os amigos →</a>
+            </div>
+        </div>
+    </section>
+</div>
+<script src="chat_amigos.js?v=<?= file_exists(__DIR__ . '/chat_amigos.js') ? filemtime(__DIR__ . '/chat_amigos.js') : time() ?>"></script>
+<?php endif; ?>

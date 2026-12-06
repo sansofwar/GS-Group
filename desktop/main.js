@@ -439,13 +439,15 @@ function aplicarAtualizacaoAutomatica(zipLocal) {
         `$form.Show()`,
         `[System.Windows.Forms.Application]::DoEvents()`,
         `try {`,
-        `  Wait-Process -Id ${process.pid} -Timeout 20 -ErrorAction SilentlyContinue`,
-        `  for ($i = 0; $i -lt 15; $i++) {`,
-        `    $ativos = Get-Process -Name '${escPs(procName)}' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${escPs(path.join(pastaDestino, nomeExe))}' }`,
+        `  Wait-Process -Id ${process.pid} -Timeout 10 -ErrorAction SilentlyContinue`,
+        `  $exeAlvo = '${escPs(path.join(pastaDestino, nomeExe))}'`,
+        `  for ($i = 0; $i -lt 10; $i++) {`,
+        `    $ativos = Get-Process -Name '${escPs(procName)}' -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -eq $exeAlvo } catch { $true } }`,
         `    if (-not $ativos) { break }`,
+        `    if ($i -ge 3) { $ativos | Stop-Process -Force -ErrorAction SilentlyContinue }`,
         `    Start-Sleep -Milliseconds 350`,
         `  }`,
-        `  Start-Sleep -Milliseconds 400`,
+        `  Start-Sleep -Milliseconds 450`,
         `  Set-Step 25 'Extraindo pacote de atualizacao...'`,
         `  New-Item -ItemType Directory -Path '${escPs(pastaExt)}' -Force | Out-Null`,
         `  $zip = [System.IO.Compression.ZipFile]::OpenRead('${escPs(zipLocal)}')`,
@@ -462,14 +464,18 @@ function aplicarAtualizacaoAutomatica(zipLocal) {
         `  $exeEncontrado = Get-ChildItem -LiteralPath '${escPs(pastaExt)}' -Filter '${escPs(nomeExe)}' -Recurse | Select-Object -First 1`,
         `  if (-not $exeEncontrado) { throw 'Executavel nao encontrado dentro do pacote de atualizacao.' }`,
         `  $origem = $exeEncontrado.DirectoryName`,
-        `  Set-Step 88 'Substituindo arquivos antigos...'`,
+        `  Set-Step 86 'Encerrando processos em segundo plano...'`,
+        `  Get-Process -Name '${escPs(procName)}' -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -eq $exeAlvo } catch { $true } } | Stop-Process -Force -ErrorAction SilentlyContinue`,
+        `  Start-Sleep -Milliseconds 400`,
+        `  Set-Step 90 'Substituindo arquivos antigos...'`,
         `  $resApp = Join-Path '${escPs(pastaDestino)}' 'resources\\app'`,
         `  if (Test-Path -LiteralPath $resApp) { Remove-Item -LiteralPath $resApp -Recurse -Force -ErrorAction SilentlyContinue }`,
-        `  Copy-Item -Path (Join-Path $origem '*') -Destination '${escPs(pastaDestino)}' -Recurse -Force`,
+        `  & robocopy.exe $origem '${escPs(pastaDestino)}' /E /IS /IT /R:8 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null`,
+        `  if ($LASTEXITCODE -ge 8) { throw ('Falha ao copiar arquivos da atualizacao (robocopy codigo ' + $LASTEXITCODE + '). Feche todas as janelas do GS Group e tente novamente.') }`,
         `  Set-Step 100 'Atualizacao concluida! Reiniciando...'`,
         `  Start-Sleep -Milliseconds 500`,
         `  $form.Close()`,
-        `  Start-Process -FilePath '${escPs(path.join(pastaDestino, nomeExe))}' -WorkingDirectory '${escPs(pastaDestino)}'`,
+        `  Start-Process -FilePath $exeAlvo -WorkingDirectory '${escPs(pastaDestino)}'`,
         `} catch {`,
         `  $form.Close()`,
         `  $nl = [Environment]::NewLine`,
@@ -477,6 +483,8 @@ function aplicarAtualizacaoAutomatica(zipLocal) {
         `  if (Test-Path -LiteralPath '${escPs(path.join(pastaDestino, nomeExe))}') { Start-Process -FilePath '${escPs(path.join(pastaDestino, nomeExe))}' -WorkingDirectory '${escPs(pastaDestino)}' }`,
         `} finally {`,
         `  Start-Sleep -Seconds 1`,
+        `  Remove-Item -LiteralPath '${escPs(pastaExt)}' -Recurse -Force -ErrorAction SilentlyContinue`,
+        `  Remove-Item -LiteralPath '${escPs(zipLocal)}' -Force -ErrorAction SilentlyContinue`,
         `  Remove-Item -LiteralPath '${escPs(tmpBase)}' -Recurse -Force -ErrorAction SilentlyContinue`,
         `}`,
     ].join('\r\n');
@@ -489,8 +497,9 @@ function aplicarAtualizacaoAutomatica(zipLocal) {
     }).unref();
 
     saindo = true;
+    if (tray) { try { tray.destroy(); } catch (_) {} tray = null; }
     encerrarServidor();
-    app.quit();
+    app.exit(0);
 }
 
 function baixarAtualizacao(dados) {
@@ -697,6 +706,56 @@ ipcMain.handle('update:reiniciar', () => {
     return true;
 });
 
+ipcMain.handle('janela:minimizar', (ev) => {
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    if (w && !w.isDestroyed()) w.minimize();
+});
+
+ipcMain.handle('janela:maximizar', (ev) => {
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    if (!w || w.isDestroyed()) return false;
+    if (w.isMaximized()) w.unmaximize();
+    else w.maximize();
+    return w.isMaximized();
+});
+
+ipcMain.handle('janela:fechar', (ev) => {
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    if (w && !w.isDestroyed()) w.close();
+});
+
+ipcMain.handle('janela:maximizada', (ev) => {
+    const w = BrowserWindow.fromWebContents(ev.sender);
+    return !!(w && !w.isDestroyed() && w.isMaximized());
+});
+
+// ===== Backup automático mensal na pasta de usuário (~/GS Group Backups) =====
+const PASTA_BACKUPS = path.join(os.homedir(), 'GS Group Backups');
+
+ipcMain.handle('backup:pasta', () => PASTA_BACKUPS);
+
+ipcMain.handle('backup:existe', (_ev, mes) => {
+    if (typeof mes !== 'string' || !/^\d{4}-\d{2}$/.test(mes)) return false;
+    return fs.existsSync(path.join(PASTA_BACKUPS, `contabil-${mes}.json`));
+});
+
+ipcMain.handle('backup:salvar', (_ev, dados) => {
+    try {
+        const mes = dados && typeof dados.mes === 'string' ? dados.mes : '';
+        if (!/^\d{4}-\d{2}$/.test(mes)) return { ok: false, erro: 'Mês inválido' };
+        fs.mkdirSync(PASTA_BACKUPS, { recursive: true });
+        if (dados.json) {
+            fs.writeFileSync(path.join(PASTA_BACKUPS, `contabil-${mes}.json`), String(dados.json), 'utf8');
+        }
+        if (dados.txt) {
+            fs.writeFileSync(path.join(PASTA_BACKUPS, `contabil-${mes}.txt`), String(dados.txt), 'utf8');
+        }
+        return { ok: true, pasta: PASTA_BACKUPS };
+    } catch (e) {
+        return { ok: false, erro: e.message };
+    }
+});
+
 function abrirConfigServidor() {
     if (janelaConfig && !janelaConfig.isDestroyed()) {
         janelaConfig.focus();
@@ -885,6 +944,7 @@ async function criarJanela() {
         title: 'GS Group',
         icon: ICONE,
         backgroundColor: '#0b1120',
+        frame: false,
         autoHideMenuBar: true,
         webPreferences: {
             contextIsolation: true,

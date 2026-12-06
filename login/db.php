@@ -67,7 +67,7 @@ try {
 }
 
 // Inicialização única do schema e índices (evita ~33 comandos DDL a cada requisição)
-$schemaMarker = sys_get_temp_dir() . '/gs_group_schema_v7_' . md5($dsn) . '.ok';
+$schemaMarker = sys_get_temp_dir() . '/gs_group_schema_v8_' . md5($dsn) . '.ok';
 if (!is_file($schemaMarker)) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS usuarios (
         id            SERIAL PRIMARY KEY,
@@ -299,6 +299,16 @@ if (!is_file($schemaMarker)) {
         criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
     )");
 
+    // Chat privado entre amigos (barra retrátil estilo Facebook)
+    $pdo->exec("CREATE TABLE IF NOT EXISTS mensagens_privadas (
+        id              SERIAL PRIMARY KEY,
+        remetente_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        destinatario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        mensagem        TEXT NOT NULL,
+        lida            INTEGER NOT NULL DEFAULT 0,
+        criado_em       TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
     // Índices para acelerar consultas frequentes
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_pastas_usuario ON pastas(usuario_id)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_notas_usuario_pasta ON notas(usuario_id, pasta_id)");
@@ -315,6 +325,8 @@ if (!is_file($schemaMarker)) {
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_contabil_lanc_data ON contabil_lancamentos(data_ref)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_contabil_lanc_tipo_data ON contabil_lancamentos(tipo, data_ref)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_contabil_fixos_ativo ON contabil_fixos(ativo, dia_vencimento)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_msg_priv_conversa ON mensagens_privadas(remetente_id, destinatario_id, id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_msg_priv_dest_lida ON mensagens_privadas(destinatario_id, lida, remetente_id)");
 
     @file_put_contents($schemaMarker, (string) time());
 }

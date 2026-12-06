@@ -1,7 +1,7 @@
 {
   "name": "gs-group-offline",
-  "version": "1.5.0",
-  "releaseNotes": "Instalador nativo Windows (.exe) com ícone próprio e interface moderna Dark Mode, atualizador com barra de progresso e reinício manual, e notificações nativas corrigidas.",
+  "version": "1.6.0",
+  "releaseNotes": "Barra retrátil de Amigos e Chat integrado, projeção contábil retrátil com meses livres e exportação detalhada, backup automático na virada do mês na pasta de usuário (incluindo banco SQLite), vínculo de notas nas salas e correção dos badges 0.",
   "description": "GS Group Offline — Aplicativo Desktop instalável com banco de dados local",
   "main": "main.js"
 }

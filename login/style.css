@@ -3511,6 +3511,14 @@ body.app,
     border: 2px solid var(--topbar);
 }
 
+[hidden],
+.notif-count[hidden],
+.badge-alerta[hidden],
+.badge-online[hidden],
+.fb-online-pill[hidden] {
+    display: none !important;
+}
+
 .notif-overlay {
     position: fixed;
     inset: 0;
@@ -5784,4 +5792,530 @@ body.app,
     gap: 8px;
     flex-wrap: wrap;
     margin-top: 2px;
+}
+
+
+/* ===== Barra retrátil de Amigos e Chat integrado (estilo Facebook) ===== */
+.fb-dock {
+    position: fixed;
+    right: 18px;
+    bottom: 0;
+    z-index: 940;
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    pointer-events: none;
+    max-width: calc(100vw - 24px);
+}
+
+.fb-chats-wrap {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    pointer-events: none;
+}
+
+.fb-amigos-box,
+.fb-chat-win {
+    pointer-events: auto;
+    background: var(--superficie);
+    border: 1px solid var(--borda);
+    border-bottom: none;
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -4px 24px rgba(0, 0, 0, .28);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.fb-amigos-box {
+    width: 268px;
+    transition: box-shadow .18s ease;
+}
+
+.fb-amigos-topo {
+    display: flex;
+    align-items: stretch;
+    background: var(--superficie-2);
+    border-bottom: 1px solid var(--borda);
+    min-height: 42px;
+}
+
+.fb-amigos-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px 0 14px;
+    font-weight: 700;
+    font-size: .88rem;
+    color: var(--texto);
+    text-decoration: none;
+    white-space: nowrap;
+    border-right: 1px solid var(--borda);
+    transition: background .15s ease, color .15s ease;
+}
+
+.fb-amigos-link:hover,
+.fb-amigos-link.ativo {
+    background: color-mix(in srgb, var(--primaria) 14%, transparent);
+    color: var(--primaria);
+}
+
+.fb-amigos-toggle {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 0 12px;
+    background: transparent;
+    border: none;
+    color: var(--texto-suave);
+    font-size: .82rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: none;
+    border-radius: 0;
+}
+
+.fb-amigos-toggle:hover {
+    background: color-mix(in srgb, var(--primaria) 8%, transparent);
+    color: var(--texto);
+}
+
+.fb-online-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: .78rem;
+    font-weight: 700;
+    color: var(--texto-suave);
+}
+
+.fb-dot-on {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #22c55e;
+    box-shadow: 0 0 0 2px rgba(34, 197, 94, .22);
+    flex-shrink: 0;
+}
+
+.fb-badge-msg,
+.fb-badge-ped,
+.fb-row-badge,
+.fb-chat-min-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: .7rem;
+    font-weight: 800;
+    line-height: 1;
+    color: #fff;
+}
+
+.fb-badge-msg,
+.fb-row-badge,
+.fb-chat-min-badge {
+    background: var(--primaria);
+}
+
+.fb-badge-ped {
+    background: #ef4444;
+}
+
+.fb-badge-msg[hidden],
+.fb-badge-ped[hidden],
+.fb-chat-min-badge[hidden],
+.fb-amigos-corpo[hidden],
+.fb-chat-corpo[hidden] {
+    display: none !important;
+}
+
+.fb-seta {
+    font-size: .82rem;
+    opacity: .75;
+}
+
+.fb-amigos-corpo {
+    display: flex;
+    flex-direction: column;
+    height: 360px;
+    max-height: 62vh;
+}
+
+.fb-amigos-busca {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--borda);
+    background: var(--superficie);
+}
+
+.fb-amigos-busca input {
+    width: 100%;
+    padding: 7px 10px;
+    font-size: .82rem;
+    border-radius: 8px;
+    border: 1px solid var(--borda);
+    background: var(--superficie-2);
+    color: var(--texto);
+}
+
+.fb-amigos-lista {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.fb-amigo-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 8px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--texto);
+    text-align: left;
+    cursor: pointer;
+    box-shadow: none;
+    transition: background .14s ease;
+}
+
+.fb-amigo-row:hover {
+    background: var(--superficie-2);
+}
+
+.fb-amigo-row.tem-nova {
+    background: color-mix(in srgb, var(--primaria) 10%, transparent);
+}
+
+.fb-avatar {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-weight: 800;
+    font-size: .82rem;
+    flex-shrink: 0;
+}
+
+.fb-avatar.fb-avatar-sm {
+    width: 28px;
+    height: 28px;
+    font-size: .74rem;
+}
+
+.fb-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+    display: block;
+}
+
+.fb-status-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 2px solid var(--superficie);
+}
+
+.fb-status-dot.online {
+    background: #22c55e;
+}
+
+.fb-status-dot.offline {
+    background: #64748b;
+}
+
+.fb-amigo-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.fb-amigo-nome-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.fb-amigo-nome {
+    font-size: .84rem;
+    font-weight: 700;
+    color: var(--texto);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fb-amigo-hora {
+    font-size: .68rem;
+    color: var(--texto-suave);
+    flex-shrink: 0;
+}
+
+.fb-amigo-sub {
+    font-size: .74rem;
+    color: var(--texto-suave);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fb-amigo-row.tem-nova .fb-amigo-sub {
+    color: var(--texto);
+    font-weight: 600;
+}
+
+.fb-amigos-rodape {
+    padding: 8px 12px;
+    border-top: 1px solid var(--borda);
+    background: var(--superficie-2);
+    text-align: center;
+}
+
+.fb-ver-todos {
+    font-size: .8rem;
+    font-weight: 700;
+    color: var(--primaria);
+    text-decoration: none;
+}
+
+.fb-ver-todos:hover {
+    text-decoration: underline;
+}
+
+.fb-vazio {
+    text-align: center;
+    color: var(--texto-suave);
+    font-size: .8rem;
+    padding: 20px 12px;
+    line-height: 1.5;
+    margin: 0;
+}
+
+.fb-vazio-link {
+    display: inline-block;
+    margin-top: 6px;
+    color: var(--primaria);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+/* Janelinhas de chat individuais */
+.fb-chat-win {
+    width: 310px;
+}
+
+.fb-chat-win.minimizado {
+    width: 230px;
+}
+
+.fb-chat-topo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    background: var(--superficie-2);
+    border-bottom: 1px solid var(--borda);
+    cursor: pointer;
+    min-height: 44px;
+}
+
+.fb-chat-topo:hover {
+    background: color-mix(in srgb, var(--primaria) 9%, var(--superficie-2));
+}
+
+.fb-chat-titulo {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.fb-chat-nome {
+    font-size: .84rem;
+    font-weight: 700;
+    color: var(--texto);
+    text-decoration: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fb-chat-nome:hover {
+    color: var(--primaria);
+    text-decoration: underline;
+}
+
+.fb-chat-status {
+    font-size: .7rem;
+    color: var(--texto-suave);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fb-chat-ctrls {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+}
+
+.fb-chat-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--texto-suave);
+    font-size: .8rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: none;
+}
+
+.fb-chat-btn:hover {
+    background: color-mix(in srgb, var(--primaria) 14%, transparent);
+    color: var(--texto);
+}
+
+.fb-chat-corpo {
+    display: flex;
+    flex-direction: column;
+    height: 330px;
+    max-height: 58vh;
+}
+
+.fb-chat-msgs {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    background: var(--fundo);
+}
+
+.fb-msg {
+    display: flex;
+    max-width: 86%;
+}
+
+.fb-msg.minha {
+    align-self: flex-end;
+}
+
+.fb-msg.deles {
+    align-self: flex-start;
+}
+
+.fb-msg-bolha {
+    padding: 7px 10px;
+    border-radius: 12px;
+    font-size: .83rem;
+    line-height: 1.4;
+    word-break: break-word;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.fb-msg.minha .fb-msg-bolha {
+    background: var(--primaria);
+    color: #fff;
+    border-bottom-right-radius: 4px;
+}
+
+.fb-msg.deles .fb-msg-bolha {
+    background: var(--superficie);
+    color: var(--texto);
+    border: 1px solid var(--borda);
+    border-bottom-left-radius: 4px;
+}
+
+.fb-msg-hora {
+    font-size: .66rem;
+    opacity: .72;
+    align-self: flex-end;
+}
+
+.fb-chat-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    background: var(--superficie);
+    border-top: 1px solid var(--borda);
+}
+
+.fb-chat-input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 10px;
+    font-size: .83rem;
+    border-radius: 999px;
+    border: 1px solid var(--borda);
+    background: var(--superficie-2);
+    color: var(--texto);
+}
+
+.fb-chat-enviar {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--primaria);
+    color: #fff;
+    font-size: .85rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.fb-chat-enviar:hover {
+    filter: brightness(1.08);
+}
+
+@media (max-width: 640px) {
+    .fb-dock {
+        right: 8px;
+        gap: 6px;
+    }
+
+    .fb-amigos-box {
+        width: 220px;
+    }
+
+    .fb-chat-win {
+        width: min(290px, calc(100vw - 20px));
+    }
 }

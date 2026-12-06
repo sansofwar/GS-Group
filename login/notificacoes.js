@@ -174,7 +174,8 @@
     function atualizarBadge(total) {
         var badge = document.getElementById('notif-count');
         if (!badge) return;
-        badge.textContent = total;
+        total = Number(total || 0);
+        badge.textContent = total > 0 ? (total > 99 ? '99+' : String(total)) : '';
         badge.hidden = total <= 0;
     }
 
@@ -720,6 +721,60 @@
                     window.gsUpdater.verificar().then(renderUpdate).catch(function () { });
                 }
             });
+        }
+
+        // ===== Backup automático na virada de mês (salva em ~/GS Group Backups no App Desktop) =====
+        if (window.gsBackup && window.gsBackup.existe && window.gsBackup.salvar) {
+            function mesAnteriorStr() {
+                var agora = new Date();
+                var d = new Date(agora.getFullYear(), agora.getMonth() - 1, 1);
+                var mm = String(d.getMonth() + 1).padStart(2, '0');
+                return d.getFullYear() + '-' + mm;
+            }
+
+            function verificarBackupViradaMes() {
+                var mesAnt = mesAnteriorStr();
+                var chaveOk = 'gs_backup_mensal_v1';
+                try {
+                    if (localStorage.getItem(chaveOk) === mesAnt) return;
+                } catch (e) {}
+
+                window.gsBackup.existe(mesAnt).then(function (jaExiste) {
+                    if (jaExiste) {
+                        try { localStorage.setItem(chaveOk, mesAnt); } catch (e) {}
+                        return;
+                    }
+                    return fetch('contabil.php?exportar=json&mes=' + encodeURIComponent(mesAnt), { credentials: 'same-origin' })
+                        .then(function (r) {
+                            var ct = (r.headers.get('content-type') || '').toLowerCase();
+                            if (!r.ok || ct.indexOf('application/json') === -1) return null;
+                            return r.text();
+                        })
+                        .then(function (jsonTxt) {
+                            if (!jsonTxt) {
+                                // Usuário sem permissão contábil: evita refazer a checagem neste mês
+                                try { localStorage.setItem(chaveOk, mesAnt); } catch (e) {}
+                                return;
+                            }
+                            return fetch('contabil.php?exportar=txt&mes=' + encodeURIComponent(mesAnt), { credentials: 'same-origin' })
+                                .then(function (r2) { return r2.ok ? r2.text() : ''; })
+                                .then(function (txtResumo) {
+                                    return window.gsBackup.salvar({ mes: mesAnt, json: jsonTxt, txt: txtResumo || '' });
+                                })
+                                .then(function (res) {
+                                    if (res && res.ok) {
+                                        try { localStorage.setItem(chaveOk, mesAnt); } catch (e) {}
+                                        if (typeof mostrarToast === 'function') {
+                                            mostrarToast('💾 Backup mensal salvo', 'Resumo contábil de ' + mesAnt + ' salvo em ' + (res.pasta || 'GS Group Backups') + '.', 'contabil.php?mes=' + encodeURIComponent(mesAnt));
+                                        }
+                                    }
+                                });
+                        });
+                }).catch(function () {});
+            }
+
+            setTimeout(verificarBackupViradaMes, 4000);
+            setInterval(verificarBackupViradaMes, 60 * 60 * 1000);
         }
     });
 })();
