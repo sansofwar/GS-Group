@@ -544,6 +544,12 @@ function aplicarAtualizacaoAutomatica(zipLocal) {
 function baixarAtualizacao(dados) {
     if (baixandoUpdate || !dados) return;
     baixandoUpdate = true;
+    if (janela && !janela.isDestroyed()) {
+        if (janela.isMinimized()) janela.restore();
+        janela.show();
+        janela.focus();
+        janela.setProgressBar(0.02);
+    }
     emitirUpdate({ status: 'baixando', progresso: 0, novaVersao: dados.versao, notas: dados.notas || '', erro: '' });
 
     const base = urlServidorUpdate();

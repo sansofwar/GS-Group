@@ -392,29 +392,95 @@ function aplicarAtualizacaoAutomatica(zipLocal) {
     const escPs = (s) => String(s).replace(/'/g, "''");
     const procName = path.basename(nomeExe, path.extname(nomeExe));
     const script = [
-        `$ErrorActionPreference = 'SilentlyContinue'`,
-        `Wait-Process -Id ${process.pid} -Timeout 20`,
-        `for ($i = 0; $i -lt 15; $i++) {`,
-        `  $ativos = Get-Process -Name '${escPs(procName)}' | Where-Object { $_.Path -eq '${escPs(path.join(pastaDestino, nomeExe))}' }`,
-        `  if (-not $ativos) { break }`,
+        `$ErrorActionPreference = 'Stop'`,
+        `Add-Type -AssemblyName System.Windows.Forms`,
+        `Add-Type -AssemblyName System.Drawing`,
+        `Add-Type -AssemblyName System.IO.Compression.FileSystem`,
+        `[System.Windows.Forms.Application]::EnableVisualStyles()`,
+        `$form = New-Object System.Windows.Forms.Form`,
+        `$form.Text = 'Atualizando GS Group'`,
+        `$form.Size = [System.Drawing.Size]::new(440, 175)`,
+        `$form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen`,
+        `$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog`,
+        `$form.ControlBox = $false`,
+        `$form.TopMost = $true`,
+        `$form.BackColor = [System.Drawing.Color]::FromArgb(11, 17, 32)`,
+        `$form.ForeColor = [System.Drawing.Color]::FromArgb(248, 250, 252)`,
+        `$form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)`,
+        `$lblTit = New-Object System.Windows.Forms.Label`,
+        `$lblTit.Text = 'Atualizando GS Group...'`,
+        `$lblTit.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)`,
+        `$lblTit.AutoSize = $true`,
+        `$lblTit.Location = [System.Drawing.Point]::new(22, 18)`,
+        `$form.Controls.Add($lblTit)`,
+        `$lblSt = New-Object System.Windows.Forms.Label`,
+        `$lblSt.Text = 'Aguardando encerramento do aplicativo...'`,
+        `$lblSt.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)`,
+        `$lblSt.Location = [System.Drawing.Point]::new(22, 50)`,
+        `$lblSt.Size = [System.Drawing.Size]::new(330, 22)`,
+        `$form.Controls.Add($lblSt)`,
+        `$lblPct = New-Object System.Windows.Forms.Label`,
+        `$lblPct.Text = '10%'`,
+        `$lblPct.ForeColor = [System.Drawing.Color]::FromArgb(6, 182, 212)`,
+        `$lblPct.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)`,
+        `$lblPct.TextAlign = [System.Drawing.ContentAlignment]::TopRight`,
+        `$lblPct.Location = [System.Drawing.Point]::new(354, 50)`,
+        `$lblPct.Size = [System.Drawing.Size]::new(56, 22)`,
+        `$form.Controls.Add($lblPct)`,
+        `$script:pct = 10`,
+        `$prog = New-Object System.Windows.Forms.Panel`,
+        `$prog.Location = [System.Drawing.Point]::new(22, 82)`,
+        `$prog.Size = [System.Drawing.Size]::new(388, 16)`,
+        `$prog.BackColor = [System.Drawing.Color]::FromArgb(30, 41, 59)`,
+        `$prog.Add_Paint({ param($s,$e) $w = [int]([math]::Round(($s.Width * $script:pct)/100.0)); if ($w -gt 0) { $br = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(79, 70, 229)); $e.Graphics.FillRectangle($br, 0, 0, $w, $s.Height); $br.Dispose() } })`,
+        `$form.Controls.Add($prog)`,
+        `function Set-Step($p, $txt) { $script:pct = $p; $lblPct.Text = "$p%"; $lblSt.Text = $txt; $prog.Invalidate(); [System.Windows.Forms.Application]::DoEvents() }`,
+        `$form.Show()`,
+        `[System.Windows.Forms.Application]::DoEvents()`,
+        `try {`,
+        `  Wait-Process -Id ${process.pid} -Timeout 20 -ErrorAction SilentlyContinue`,
+        `  for ($i = 0; $i -lt 15; $i++) {`,
+        `    $ativos = Get-Process -Name '${escPs(procName)}' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${escPs(path.join(pastaDestino, nomeExe))}' }`,
+        `    if (-not $ativos) { break }`,
+        `    Start-Sleep -Milliseconds 350`,
+        `  }`,
         `  Start-Sleep -Milliseconds 400`,
-        `}`,
-        `Start-Sleep -Milliseconds 600`,
-        `Expand-Archive -LiteralPath '${escPs(zipLocal)}' -DestinationPath '${escPs(pastaExt)}' -Force`,
-        `$exeEncontrado = Get-ChildItem -LiteralPath '${escPs(pastaExt)}' -Filter '${escPs(nomeExe)}' -Recurse | Select-Object -First 1`,
-        `if ($exeEncontrado) {`,
+        `  Set-Step 25 'Extraindo pacote de atualizacao...'`,
+        `  New-Item -ItemType Directory -Path '${escPs(pastaExt)}' -Force | Out-Null`,
+        `  $zip = [System.IO.Compression.ZipFile]::OpenRead('${escPs(zipLocal)}')`,
+        `  try {`,
+        `    $tot = [math]::Max(1, $zip.Entries.Count); $idx = 0`,
+        `    foreach ($en in $zip.Entries) {`,
+        `      $idx++; $rel = $en.FullName -replace '/', '\\'; $destF = Join-Path '${escPs(pastaExt)}' $rel`,
+        `      if ($en.FullName.EndsWith('/') -or $en.FullName.EndsWith('\\')) { New-Item -ItemType Directory -Path $destF -Force | Out-Null }`,
+        `      else { $d = Split-Path -Parent $destF; if ($d -and -not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }; [System.IO.Compression.ZipFileExtensions]::ExtractToFile($en, $destF, $true) }`,
+        `      if (($idx % 10) -eq 0 -or $idx -eq $tot) { Set-Step (25 + [int](($idx/$tot)*50)) "Extraindo arquivos ($idx de $tot)..." }`,
+        `    }`,
+        `  } finally { $zip.Dispose() }`,
+        `  Set-Step 80 'Localizando executavel da nova versao...'`,
+        `  $exeEncontrado = Get-ChildItem -LiteralPath '${escPs(pastaExt)}' -Filter '${escPs(nomeExe)}' -Recurse | Select-Object -First 1`,
+        `  if (-not $exeEncontrado) { throw 'Executavel nao encontrado dentro do pacote de atualizacao.' }`,
         `  $origem = $exeEncontrado.DirectoryName`,
+        `  Set-Step 88 'Substituindo arquivos antigos...'`,
         `  $resApp = Join-Path '${escPs(pastaDestino)}' 'resources\\app'`,
-        `  if (Test-Path -LiteralPath $resApp) { Remove-Item -LiteralPath $resApp -Recurse -Force }`,
+        `  if (Test-Path -LiteralPath $resApp) { Remove-Item -LiteralPath $resApp -Recurse -Force -ErrorAction SilentlyContinue }`,
         `  Copy-Item -Path (Join-Path $origem '*') -Destination '${escPs(pastaDestino)}' -Recurse -Force`,
+        `  Set-Step 100 'Atualizacao concluida! Reiniciando...'`,
+        `  Start-Sleep -Milliseconds 500`,
+        `  $form.Close()`,
+        `  Start-Process -FilePath '${escPs(path.join(pastaDestino, nomeExe))}' -WorkingDirectory '${escPs(pastaDestino)}'`,
+        `} catch {`,
+        `  $form.Close()`,
+        `  [System.Windows.Forms.MessageBox]::Show("Nao foi possivel aplicar a atualizacao automaticamente:`n" + $_.Exception.Message + "`n`nTente baixar o instalador em App Desktop.", 'Erro na atualizacao - GS Group', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null`,
+        `  if (Test-Path -LiteralPath '${escPs(path.join(pastaDestino, nomeExe))}') { Start-Process -FilePath '${escPs(path.join(pastaDestino, nomeExe))}' -WorkingDirectory '${escPs(pastaDestino)}' }`,
+        `} finally {`,
+        `  Start-Sleep -Seconds 1`,
+        `  Remove-Item -LiteralPath '${escPs(tmpBase)}' -Recurse -Force -ErrorAction SilentlyContinue`,
         `}`,
-        `Start-Process -FilePath '${escPs(path.join(pastaDestino, nomeExe))}' -WorkingDirectory '${escPs(pastaDestino)}'`,
-        `Start-Sleep -Seconds 2`,
-        `Remove-Item -LiteralPath '${escPs(tmpBase)}' -Recurse -Force`,
     ].join('\r\n');
 
     fs.writeFileSync(psScript, '\uFEFF' + script, 'utf8');
-    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psScript], {
+    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psScript], {
         detached: true,
         stdio: 'ignore',
         windowsHide: true,
@@ -428,66 +494,114 @@ function aplicarAtualizacaoAutomatica(zipLocal) {
 function baixarAtualizacao(dados) {
     if (baixandoUpdate || !dados) return;
     baixandoUpdate = true;
+
+    // Mantém a janela visível e em foco durante a atualização (nunca minimiza)
+    if (janela && !janela.isDestroyed()) {
+        if (janela.isMinimized()) janela.restore();
+        janela.show();
+        janela.focus();
+        janela.setProgressBar(0.02);
+    }
+
     emitirUpdate({ status: 'baixando', progresso: 0, novaVersao: dados.versao, notas: dados.notas || '', erro: '' });
 
     const base = urlAtual();
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-group-upd-'));
     const destino = path.join(tmpDir, `GS-Group-v${dados.versao}-Windows-x64.zip`);
-    const arquivo = fs.createWriteStream(destino);
 
-    if (Notification.isSupported()) {
-        new Notification({
-            title: `GS Group v${dados.versao}`,
-            body: 'Baixando atualização automática...',
-            icon: ICONE,
-        }).show();
+    function falharDownload(msg) {
+        try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
+        baixandoUpdate = false;
+        if (janela && !janela.isDestroyed()) janela.setProgressBar(-1);
+        emitirUpdate({ status: 'erro', progresso: 0, erro: msg });
     }
 
-    clienteHttp(base).get(base + dados.download_url, (res) => {
-        if (res.statusCode !== 200) {
-            arquivo.close();
-            fs.rmSync(tmpDir, { recursive: true, force: true });
-            baixandoUpdate = false;
-            emitirUpdate({ status: 'erro', erro: 'Falha ao baixar pacote.' });
-            return;
-        }
-        const total = parseInt(res.headers['content-length'] || '0', 10) || dados.tamanho_bytes || 0;
-        let recebido = 0;
-        let ultimoPct = -1;
-
-        res.on('data', (chunk) => {
-            recebido += chunk.length;
-            if (total > 0) {
-                const pct = Math.min(99, Math.round((recebido / total) * 100));
-                if (pct !== ultimoPct) {
-                    ultimoPct = pct;
-                    emitirUpdate({ status: 'baixando', progresso: pct });
-                }
+    function iniciarRequisicao(urlAlvo, redirectsRestantes) {
+        const req = clienteHttp(urlAlvo).get(urlAlvo, (res) => {
+            if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirectsRestantes > 0) {
+                res.resume();
+                const proxUrl = res.headers.location.startsWith('http')
+                    ? res.headers.location
+                    : (base + (res.headers.location.startsWith('/') ? '' : '/') + res.headers.location);
+                iniciarRequisicao(proxUrl, redirectsRestantes - 1);
+                return;
             }
-        });
+            if (res.statusCode !== 200) {
+                res.resume();
+                falharDownload(`Falha ao baixar pacote (HTTP ${res.statusCode}). Verifique se o pacote está disponível no servidor.`);
+                return;
+            }
 
-        res.pipe(arquivo);
-        arquivo.on('finish', () => {
-            arquivo.close(() => {
-                baixandoUpdate = false;
-                if (app.isPackaged && process.platform === 'win32') {
-                    emitirUpdate({ status: 'instalando', progresso: 100 });
-                    aplicarAtualizacaoAutomatica(destino);
-                } else {
-                    const dl = path.join(app.getPath('downloads'), path.basename(destino));
-                    fs.copyFileSync(destino, dl);
-                    fs.rmSync(tmpDir, { recursive: true, force: true });
-                    emitirUpdate({ status: 'atualizado', progresso: 100 });
-                    shell.showItemInFolder(dl);
+            const arquivo = fs.createWriteStream(destino);
+            const total = parseInt(res.headers['content-length'] || '0', 10) || dados.tamanho_bytes || 0;
+            let recebido = 0;
+            let ultimoPct = -1;
+
+            res.on('data', (chunk) => {
+                recebido += chunk.length;
+                if (total > 0) {
+                    const pct = Math.min(99, Math.round((recebido / total) * 100));
+                    if (pct !== ultimoPct) {
+                        ultimoPct = pct;
+                        if (janela && !janela.isDestroyed()) janela.setProgressBar(pct / 100);
+                        emitirUpdate({ status: 'baixando', progresso: pct });
+                    }
                 }
             });
+
+            res.on('error', (err) => {
+                arquivo.close();
+                falharDownload('Conexão interrompida durante o download: ' + (err && err.message ? err.message : 'erro de rede'));
+            });
+
+            res.pipe(arquivo);
+            arquivo.on('finish', () => {
+                arquivo.close(() => {
+                    // Valida se o arquivo baixado é realmente um ZIP válido (magic bytes "PK")
+                    try {
+                        const st = fs.statSync(destino);
+                        const fd = fs.openSync(destino, 'r');
+                        const head = Buffer.alloc(2);
+                        fs.readSync(fd, head, 0, 2, 0);
+                        fs.closeSync(fd);
+                        if (st.size < 1024 * 100 || head[0] !== 0x50 || head[1] !== 0x4B) {
+                            falharDownload('O pacote baixado está corrompido ou inválido. Tente baixar o instalador manualmente.');
+                            return;
+                        }
+                    } catch (e) {
+                        falharDownload('Não foi possível validar o arquivo baixado: ' + e.message);
+                        return;
+                    }
+
+                    baixandoUpdate = false;
+                    if (janela && !janela.isDestroyed()) janela.setProgressBar(1);
+                    if (app.isPackaged && process.platform === 'win32') {
+                        emitirUpdate({ status: 'instalando', progresso: 100 });
+                        setTimeout(() => aplicarAtualizacaoAutomatica(destino), 350);
+                    } else {
+                        const dl = path.join(app.getPath('downloads'), path.basename(destino));
+                        fs.copyFileSync(destino, dl);
+                        fs.rmSync(tmpDir, { recursive: true, force: true });
+                        if (janela && !janela.isDestroyed()) janela.setProgressBar(-1);
+                        emitirUpdate({ status: 'atualizado', progresso: 100 });
+                        shell.showItemInFolder(dl);
+                    }
+                });
+            });
         });
-    }).on('error', () => {
-        arquivo.close();
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-        baixandoUpdate = false;
-        emitirUpdate({ status: 'erro', erro: 'Falha na conexão ao baixar.' });
-    });
+
+        req.setTimeout(60000, () => {
+            req.destroy(new Error('Tempo limite esgotado'));
+        });
+        req.on('error', (err) => {
+            falharDownload('Falha na conexão ao baixar atualização: ' + (err && err.message ? err.message : 'servidor inacessível'));
+        });
+    }
+
+    const dlUrl = dados.download_url.startsWith('http')
+        ? dados.download_url
+        : (base + (dados.download_url.startsWith('/') ? '' : '/') + dados.download_url);
+    iniciarRequisicao(dlUrl, 3);
 }
 
 async function verificarAtualizacao(silencioso = true) {
@@ -771,6 +885,10 @@ async function criarJanela() {
     });
 
     janela.on('close', (e) => {
+        if (baixandoUpdate) {
+            e.preventDefault();
+            return;
+        }
         if (!saindo) {
             e.preventDefault();
             janela.hide();

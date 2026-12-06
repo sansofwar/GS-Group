@@ -535,12 +535,96 @@
             });
         }
 
-        // ===== Botão de atualização no topo (App Desktop Convencional e Offline) =====
+        // ===== Botão e barra visível de atualização (App Desktop Convencional e Offline) =====
         var btnUpd = document.getElementById('btn-update-app');
         var txtUpd = document.getElementById('update-btn-txt');
         if (btnUpd && txtUpd && window.gsUpdater) {
             var estadoUpd = { status: 'ocioso', versaoAtual: '' };
             var timerResetUpd = null;
+            var barraUpd = null;
+
+            function obterBarraUpdate() {
+                if (barraUpd && document.body.contains(barraUpd)) return barraUpd;
+                barraUpd = document.createElement('div');
+                barraUpd.id = 'gs-update-bar';
+                barraUpd.className = 'gs-update-bar';
+                barraUpd.hidden = true;
+                barraUpd.setAttribute('role', 'status');
+                barraUpd.setAttribute('aria-live', 'polite');
+                barraUpd.innerHTML =
+                    '<div class="gs-upd-topo">'
+                  +   '<strong id="gs-upd-titulo">🔄 Atualizando GS Group</strong>'
+                  +   '<span id="gs-upd-pct" class="gs-upd-pct">0%</span>'
+                  +   '<button type="button" id="gs-upd-fechar" class="gs-toast-fechar" hidden title="Fechar aviso">✕</button>'
+                  + '</div>'
+                  + '<div id="gs-upd-track" class="gs-upd-track"><div id="gs-upd-fill" class="gs-upd-fill"></div></div>'
+                  + '<p id="gs-upd-msg" class="gs-upd-msg"></p>'
+                  + '<div id="gs-upd-acoes" class="gs-upd-acoes" hidden>'
+                  +   '<button type="button" id="gs-upd-retry" class="botao" style="padding:6px 12px;font-size:.8rem">🔄 Tentar novamente</button>'
+                  +   '<a href="download.php" class="botao secundario" style="padding:6px 12px;font-size:.8rem">⬇️ Baixar instalador (.exe)</a>'
+                  + '</div>';
+                document.body.appendChild(barraUpd);
+
+                barraUpd.querySelector('#gs-upd-fechar').addEventListener('click', function () {
+                    barraUpd.hidden = true;
+                });
+                barraUpd.querySelector('#gs-upd-retry').addEventListener('click', function () {
+                    window.gsUpdater.verificar().then(function (r) {
+                        renderUpdate(r);
+                        if (r && r.status === 'disponivel') {
+                            window.gsUpdater.instalar();
+                        }
+                    }).catch(function () {});
+                });
+                return barraUpd;
+            }
+
+            function atualizarBarraTela(d) {
+                var el = obterBarraUpdate();
+                var tit   = el.querySelector('#gs-upd-titulo');
+                var pctEl = el.querySelector('#gs-upd-pct');
+                var track = el.querySelector('#gs-upd-track');
+                var fill  = el.querySelector('#gs-upd-fill');
+                var msg   = el.querySelector('#gs-upd-msg');
+                var acoes = el.querySelector('#gs-upd-acoes');
+                var fech  = el.querySelector('#gs-upd-fechar');
+
+                el.classList.remove('erro', 'ok');
+
+                if (d.status === 'baixando') {
+                    var pct = Math.max(0, Math.min(100, parseInt(d.progresso || 0, 10)));
+                    el.hidden = false;
+                    tit.textContent = '🔄 Atualizando GS Group' + (d.novaVersao ? (' para v' + d.novaVersao) : '');
+                    pctEl.hidden = false;
+                    pctEl.textContent = pct + '%';
+                    track.hidden = false;
+                    fill.style.width = pct + '%';
+                    msg.textContent = 'Baixando atualização... Mantenha o aplicativo aberto.';
+                    acoes.hidden = true;
+                    fech.hidden = true;
+                } else if (d.status === 'instalando') {
+                    el.hidden = false;
+                    tit.textContent = '⚙️ Instalando atualização' + (d.novaVersao ? (' v' + d.novaVersao) : '');
+                    pctEl.hidden = false;
+                    pctEl.textContent = '100%';
+                    track.hidden = false;
+                    fill.style.width = '100%';
+                    msg.textContent = 'Aplicando a nova versão e reiniciando o GS Group automaticamente...';
+                    acoes.hidden = true;
+                    fech.hidden = true;
+                } else if (d.status === 'erro') {
+                    el.hidden = false;
+                    el.classList.add('erro');
+                    tit.textContent = '⚠️ Falha ao atualizar o GS Group';
+                    pctEl.hidden = true;
+                    track.hidden = true;
+                    msg.textContent = d.erro || 'Não foi possível concluir a atualização automática. Verifique sua conexão ou baixe o instalador manualmente.';
+                    acoes.hidden = false;
+                    fech.hidden = false;
+                } else {
+                    el.hidden = true;
+                }
+            }
 
             function renderUpdate(d) {
                 if (!d) return;
@@ -549,6 +633,8 @@
                 btnUpd.classList.remove('disponivel', 'baixando', 'ok', 'erro');
                 btnUpd.disabled = false;
                 if (timerResetUpd) { clearTimeout(timerResetUpd); timerResetUpd = null; }
+
+                atualizarBarraTela(d);
 
                 var vAtual = d.versaoAtual ? ('v' + d.versaoAtual) : '';
                 if (d.status === 'disponivel' && d.novaVersao) {
@@ -562,7 +648,7 @@
                 } else if (d.status === 'baixando') {
                     btnUpd.classList.add('baixando');
                     btnUpd.disabled = true;
-                    txtUpd.textContent = '⬇️ Baixando ' + (d.progresso || 0) + '%';
+                    txtUpd.textContent = '⬇️ ' + (d.progresso || 0) + '%';
                     btnUpd.title = 'Baixando atualização automática...';
                 } else if (d.status === 'instalando') {
                     btnUpd.classList.add('baixando');
@@ -580,13 +666,8 @@
                     }, 3500);
                 } else if (d.status === 'erro') {
                     btnUpd.classList.add('erro');
-                    txtUpd.textContent = '⚠️ ' + (d.erro || 'Erro ao verificar');
-                    btnUpd.title = 'Clique para tentar verificar novamente.';
-                    timerResetUpd = setTimeout(function () {
-                        if (estadoUpd.status === 'erro') {
-                            renderUpdate({ status: 'ocioso', versaoAtual: d.versaoAtual });
-                        }
-                    }, 4000);
+                    txtUpd.textContent = '⚠️ Erro ao atualizar';
+                    btnUpd.title = d.erro || 'Clique para tentar verificar novamente.';
                 } else {
                     txtUpd.textContent = '🔄 ' + (vAtual || 'Atualizar');
                     btnUpd.title = 'Versão atual: ' + (vAtual || 'Desktop') + '. Clique para verificar atualizações manualmente.';
