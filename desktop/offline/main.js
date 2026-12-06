@@ -586,9 +586,10 @@ function baixarAtualizacao(dados) {
         arquivo.on('finish', () => {
             arquivo.close(() => {
                 baixandoUpdate = false;
+                if (janela && !janela.isDestroyed()) janela.setProgressBar(-1);
                 if (app.isPackaged && process.platform === 'win32') {
-                    emitirUpdate({ status: 'instalando', progresso: 100 });
-                    aplicarAtualizacaoAutomatica(destino);
+                    global.__zipProntoOffline = destino;
+                    emitirUpdate({ status: 'pronto', progresso: 100, erro: '' });
                 } else {
                     const dl = path.join(app.getPath('downloads'), path.basename(destino));
                     fs.copyFileSync(destino, dl);
@@ -677,6 +678,18 @@ ipcMain.handle('update:instalar', async () => {
         return true;
     }
     return false;
+});
+
+ipcMain.handle('update:reiniciar', () => {
+    const alvo = global.__zipProntoOffline;
+    if (!alvo || !fs.existsSync(alvo)) {
+        emitirUpdate({ status: 'erro', erro: 'Pacote de atualização não encontrado. Baixe novamente.' });
+        return false;
+    }
+    global.__zipProntoOffline = null;
+    emitirUpdate({ status: 'instalando', progresso: 100, erro: '' });
+    setTimeout(() => aplicarAtualizacaoAutomatica(alvo), 250);
+    return true;
 });
 
 ipcMain.handle('notif:mostrar', (_ev, dados) => {

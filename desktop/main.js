@@ -22,8 +22,9 @@ let saindo = false;
 let avisouBandeja = false;
 let versaoAvisada = null;
 let baixandoUpdate = false;
+let zipProntoParaInstalar = null;
 let estadoUpdate = {
-    status: 'ocioso', // ocioso | verificando | disponivel | baixando | instalando | atualizado | erro
+    status: 'ocioso', // ocioso | verificando | disponivel | baixando | pronto | instalando | atualizado | erro
     versaoAtual: app.getVersion(),
     novaVersao: null,
     notas: '',
@@ -471,7 +472,8 @@ function aplicarAtualizacaoAutomatica(zipLocal) {
         `  Start-Process -FilePath '${escPs(path.join(pastaDestino, nomeExe))}' -WorkingDirectory '${escPs(pastaDestino)}'`,
         `} catch {`,
         `  $form.Close()`,
-        `  [System.Windows.Forms.MessageBox]::Show("Nao foi possivel aplicar a atualizacao automaticamente:`n" + $_.Exception.Message + "`n`nTente baixar o instalador em App Desktop.", 'Erro na atualizacao - GS Group', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null`,
+        `  $nl = [Environment]::NewLine`,
+        `  [System.Windows.Forms.MessageBox]::Show('Nao foi possivel aplicar a atualizacao automaticamente:' + $nl + $_.Exception.Message + $nl + $nl + 'Tente baixar o instalador em App Desktop.', 'Erro na atualizacao - GS Group', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null`,
         `  if (Test-Path -LiteralPath '${escPs(path.join(pastaDestino, nomeExe))}') { Start-Process -FilePath '${escPs(path.join(pastaDestino, nomeExe))}' -WorkingDirectory '${escPs(pastaDestino)}' }`,
         `} finally {`,
         `  Start-Sleep -Seconds 1`,
@@ -574,15 +576,14 @@ function baixarAtualizacao(dados) {
                     }
 
                     baixandoUpdate = false;
-                    if (janela && !janela.isDestroyed()) janela.setProgressBar(1);
+                    if (janela && !janela.isDestroyed()) janela.setProgressBar(-1);
                     if (app.isPackaged && process.platform === 'win32') {
-                        emitirUpdate({ status: 'instalando', progresso: 100 });
-                        setTimeout(() => aplicarAtualizacaoAutomatica(destino), 350);
+                        zipProntoParaInstalar = destino;
+                        emitirUpdate({ status: 'pronto', progresso: 100, erro: '' });
                     } else {
                         const dl = path.join(app.getPath('downloads'), path.basename(destino));
                         fs.copyFileSync(destino, dl);
                         fs.rmSync(tmpDir, { recursive: true, force: true });
-                        if (janela && !janela.isDestroyed()) janela.setProgressBar(-1);
                         emitirUpdate({ status: 'atualizado', progresso: 100 });
                         shell.showItemInFolder(dl);
                     }
@@ -670,6 +671,10 @@ ipcMain.handle('update:verificar', async () => {
 
 ipcMain.handle('update:instalar', async () => {
     if (baixandoUpdate) return true;
+    if (estadoUpdate.status === 'pronto' && zipProntoParaInstalar && fs.existsSync(zipProntoParaInstalar)) {
+        emitirUpdate({ status: 'pronto', progresso: 100, erro: '' });
+        return true;
+    }
     if (!estadoUpdate.dados) {
         await verificarAtualizacao(false);
     }
@@ -678,6 +683,18 @@ ipcMain.handle('update:instalar', async () => {
         return true;
     }
     return false;
+});
+
+ipcMain.handle('update:reiniciar', () => {
+    if (!zipProntoParaInstalar || !fs.existsSync(zipProntoParaInstalar)) {
+        emitirUpdate({ status: 'erro', erro: 'Pacote de atualização não encontrado. Baixe novamente.' });
+        return false;
+    }
+    emitirUpdate({ status: 'instalando', progresso: 100, erro: '' });
+    const alvo = zipProntoParaInstalar;
+    zipProntoParaInstalar = null;
+    setTimeout(() => aplicarAtualizacaoAutomatica(alvo), 250);
+    return true;
 });
 
 function abrirConfigServidor() {

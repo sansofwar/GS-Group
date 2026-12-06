@@ -9,7 +9,7 @@
     if ('serviceWorker' in navigator && !window.gsNotif) {
         navigator.serviceWorker.register('sw.js').then(function (reg) {
             swReg = reg;
-        }).catch(function () {});
+        }).catch(function () { });
     }
 
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -43,7 +43,7 @@
             gain.connect(ctx.destination);
             osc.start();
             osc.stop(ctx.currentTime + 0.36);
-        } catch (e) {}
+        } catch (e) { }
     }
 
     function obterToastStack() {
@@ -99,7 +99,7 @@
                     url: url || 'lembretes.php'
                 });
                 return;
-            } catch (e) {}
+            } catch (e) { }
         }
 
         if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -118,7 +118,7 @@
             };
         } catch (err) {
             if (swReg && swReg.showNotification) {
-                swReg.showNotification(titulo, opcoes).catch(function () {});
+                swReg.showNotification(titulo, opcoes).catch(function () { });
             }
         }
     }
@@ -127,8 +127,8 @@
         var statusTxt = document.getElementById('notif-status-texto');
         var btnAtivar = document.getElementById('btn-ativar-notif');
         var btnTestar = document.getElementById('btn-testar-notif');
-        var pcEstado  = document.getElementById('notif-pc-estado');
-        var pcBtn     = document.getElementById('notif-pc-btn');
+        var pcEstado = document.getElementById('notif-pc-estado');
+        var pcBtn = document.getElementById('notif-pc-btn');
 
         if (window.gsNotif && typeof window.gsNotif.mostrar === 'function') {
             if (statusTxt) statusTxt.innerHTML = '<strong>Notificações nativas do App Desktop ativadas!</strong> Você será avisado automaticamente quando um lembrete vencer ou receber um convite.';
@@ -195,17 +195,17 @@
                     html += '<div class="notif-secao"><p class="notif-secao-tit">✉️ Convites de salas (' + d.convites.length + ')</p>';
                     d.convites.forEach(function (c) {
                         html += '<div class="conv-card" data-tipo="sala" data-id="' + c.sala_id + '">'
-                              +   '<div class="conv-topo">'
-                              +     '<span class="sala-dot" style="background:' + esc(c.sala_cor) + '"></span>'
-                              +     '<strong>' + esc(c.sala_nome) + '</strong>'
-                              +   '</div>'
-                              +   '<p class="conv-info"><strong>' + esc(c.remetente) + '</strong> convidou você como <span class="selo papel-' + esc(c.permissao) + '">' + esc(c.perm_nome) + '</span></p>'
-                              +   (c.sala_desc ? '<p class="conv-desc">' + esc(c.sala_desc) + '</p>' : '')
-                              +   '<div class="conv-acoes">'
-                              +     '<button type="button" class="btn-aceitar" data-conv-acao="aceitar" data-tipo="sala" data-id="' + c.sala_id + '">✅ Aceitar</button>'
-                              +     '<button type="button" class="botao secundario btn-recusar" data-conv-acao="recusar" data-tipo="sala" data-id="' + c.sala_id + '">✕ Recusar</button>'
-                              +   '</div>'
-                              + '</div>';
+                            + '<div class="conv-topo">'
+                            + '<span class="sala-dot" style="background:' + esc(c.sala_cor) + '"></span>'
+                            + '<strong>' + esc(c.sala_nome) + '</strong>'
+                            + '</div>'
+                            + '<p class="conv-info"><strong>' + esc(c.remetente) + '</strong> convidou você como <span class="selo papel-' + esc(c.permissao) + '">' + esc(c.perm_nome) + '</span></p>'
+                            + (c.sala_desc ? '<p class="conv-desc">' + esc(c.sala_desc) + '</p>' : '')
+                            + '<div class="conv-acoes">'
+                            + '<button type="button" class="btn-aceitar" data-conv-acao="aceitar" data-tipo="sala" data-id="' + c.sala_id + '">✅ Aceitar</button>'
+                            + '<button type="button" class="botao secundario btn-recusar" data-conv-acao="recusar" data-tipo="sala" data-id="' + c.sala_id + '">✕ Recusar</button>'
+                            + '</div>'
+                            + '</div>';
                     });
                     html += '</div>';
                 }
@@ -214,16 +214,16 @@
                     html += '<div class="notif-secao"><p class="notif-secao-tit">📄 Convites de anotações (' + d.convites_notas.length + ')</p>';
                     d.convites_notas.forEach(function (n) {
                         html += '<div class="conv-card" data-tipo="nota" data-id="' + n.nota_id + '">'
-                              +   '<div class="conv-topo">'
-                              +     '<span>📄</span>'
-                              +     '<strong>' + esc(n.nota_titulo) + '</strong>'
-                              +   '</div>'
-                              +   '<p class="conv-info"><strong>' + esc(n.remetente) + '</strong> compartilhou esta anotação como <span class="selo papel-' + esc(n.permissao) + '">' + esc(n.perm_nome) + '</span></p>'
-                              +   '<div class="conv-acoes">'
-                              +     '<button type="button" class="btn-aceitar" data-conv-acao="aceitar" data-tipo="nota" data-id="' + n.nota_id + '">✅ Aceitar</button>'
-                              +     '<button type="button" class="botao secundario btn-recusar" data-conv-acao="recusar" data-tipo="nota" data-id="' + n.nota_id + '">✕ Recusar</button>'
-                              +   '</div>'
-                              + '</div>';
+                            + '<div class="conv-topo">'
+                            + '<span>📄</span>'
+                            + '<strong>' + esc(n.nota_titulo) + '</strong>'
+                            + '</div>'
+                            + '<p class="conv-info"><strong>' + esc(n.remetente) + '</strong> compartilhou esta anotação como <span class="selo papel-' + esc(n.permissao) + '">' + esc(n.perm_nome) + '</span></p>'
+                            + '<div class="conv-acoes">'
+                            + '<button type="button" class="btn-aceitar" data-conv-acao="aceitar" data-tipo="nota" data-id="' + n.nota_id + '">✅ Aceitar</button>'
+                            + '<button type="button" class="botao secundario btn-recusar" data-conv-acao="recusar" data-tipo="nota" data-id="' + n.nota_id + '">✕ Recusar</button>'
+                            + '</div>'
+                            + '</div>';
                     });
                     html += '</div>';
                 }
@@ -232,16 +232,16 @@
                     html += '<div class="notif-secao"><p class="notif-secao-tit">👥 Pedidos de amizade (' + d.convites_amizade.length + ')</p>';
                     d.convites_amizade.forEach(function (a) {
                         html += '<div class="conv-card" data-tipo="amizade" data-id="' + a.amizade_id + '">'
-                              +   '<div class="conv-topo">'
-                              +     '<span class="sala-dot" style="background:' + esc(a.cor) + '"></span>'
-                              +     '<strong>' + esc(a.nome) + '</strong>'
-                              +   '</div>'
-                              +   '<p class="conv-info">Quer adicionar você à lista de amigos (' + esc(a.email) + ').</p>'
-                              +   '<div class="conv-acoes">'
-                              +     '<button type="button" class="btn-aceitar" data-conv-acao="aceitar" data-tipo="amizade" data-id="' + a.amizade_id + '">✅ Aceitar</button>'
-                              +     '<button type="button" class="botao secundario btn-recusar" data-conv-acao="recusar" data-tipo="amizade" data-id="' + a.amizade_id + '">✕ Recusar</button>'
-                              +   '</div>'
-                              + '</div>';
+                            + '<div class="conv-topo">'
+                            + '<span class="sala-dot" style="background:' + esc(a.cor) + '"></span>'
+                            + '<strong>' + esc(a.nome) + '</strong>'
+                            + '</div>'
+                            + '<p class="conv-info">Quer adicionar você à lista de amigos (' + esc(a.email) + ').</p>'
+                            + '<div class="conv-acoes">'
+                            + '<button type="button" class="btn-aceitar" data-conv-acao="aceitar" data-tipo="amizade" data-id="' + a.amizade_id + '">✅ Aceitar</button>'
+                            + '<button type="button" class="botao secundario btn-recusar" data-conv-acao="recusar" data-tipo="amizade" data-id="' + a.amizade_id + '">✕ Recusar</button>'
+                            + '</div>'
+                            + '</div>';
                     });
                     html += '</div>';
                 }
@@ -250,9 +250,9 @@
                     html += '<div class="notif-secao"><p class="notif-secao-tit">💬 Mensagens não lidas nas salas (' + d.mensagens_salas.length + ')</p>';
                     d.mensagens_salas.forEach(function (ms) {
                         html += '<a class="notif-lemb" href="salas.php?sala=' + ms.sala_id + '&amp;aba=chat">'
-                              +   '<span><span class="sala-dot" style="display:inline-block;margin-right:6px;background:' + esc(ms.sala_cor) + '"></span>' + esc(ms.sala_nome) + '</span>'
-                              +   '<small>' + ms.qtd + (ms.qtd === 1 ? ' nova' : ' novas') + '</small>'
-                              + '</a>';
+                            + '<span><span class="sala-dot" style="display:inline-block;margin-right:6px;background:' + esc(ms.sala_cor) + '"></span>' + esc(ms.sala_nome) + '</span>'
+                            + '<small>' + ms.qtd + (ms.qtd === 1 ? ' nova' : ' novas') + '</small>'
+                            + '</a>';
                     });
                     html += '</div>';
                 }
@@ -261,9 +261,9 @@
                     html += '<div class="notif-secao"><p class="notif-secao-tit">⏰ Lembretes de hoje / atrasados (' + d.lembretes.length + ')</p>';
                     d.lembretes.forEach(function (l) {
                         html += '<a class="notif-lemb' + (l.atrasado ? ' atrasado' : '') + '" href="lembretes.php">'
-                              +   '<span>' + esc(l.titulo) + '</span>'
-                              +   '<small>' + (l.atrasado ? '⚠️ ' : '🕒 ') + esc(l.hora) + '</small>'
-                              + '</a>';
+                            + '<span>' + esc(l.titulo) + '</span>'
+                            + '<small>' + (l.atrasado ? '⚠️ ' : '🕒 ') + esc(l.hora) + '</small>'
+                            + '</a>';
                     });
                     html += '</div>';
                 }
@@ -274,7 +274,7 @@
 
                 corpo.innerHTML = html;
             })
-            .catch(function () {});
+            .catch(function () { });
     }
 
     function responderConvite(tipo, id, acao, cardEl) {
@@ -320,9 +320,9 @@
     }
 
     function abrirDrawer(abrir) {
-        var drawer  = document.getElementById('notif-drawer');
+        var drawer = document.getElementById('notif-drawer');
         var overlay = document.getElementById('notif-overlay');
-        var btn     = document.getElementById('notif-btn');
+        var btn = document.getElementById('notif-btn');
         if (!drawer) return;
         var aberto = typeof abrir === 'boolean' ? abrir : !drawer.classList.contains('aberto');
         drawer.classList.toggle('aberto', aberto);
@@ -424,7 +424,7 @@
                     fetch('api_notificacoes.php', { method: 'POST', credentials: 'same-origin', body: body });
                 }
             })
-            .catch(function () {})
+            .catch(function () { })
             .finally(function () { verificandoEmCurso = false; });
     }
 
@@ -528,7 +528,7 @@
                 btnSrv.classList.toggle('dedicado', ehRemoto);
                 txtSrv.textContent = ehRemoto ? '🌐 Dedicado' : '🖥️ Localhost';
                 btnSrv.title = (ehRemoto ? 'Servidor Dedicado: ' : 'Localhost: ') + (cfg.urlAtual || '') + ' · Clique para trocar';
-            }).catch(function () {});
+            }).catch(function () { });
 
             btnSrv.addEventListener('click', function () {
                 window.gsConfig.abrir();
@@ -553,20 +553,27 @@
                 barraUpd.setAttribute('aria-live', 'polite');
                 barraUpd.innerHTML =
                     '<div class="gs-upd-topo">'
-                  +   '<strong id="gs-upd-titulo">🔄 Atualizando GS Group</strong>'
-                  +   '<span id="gs-upd-pct" class="gs-upd-pct">0%</span>'
-                  +   '<button type="button" id="gs-upd-fechar" class="gs-toast-fechar" hidden title="Fechar aviso">✕</button>'
-                  + '</div>'
-                  + '<div id="gs-upd-track" class="gs-upd-track"><div id="gs-upd-fill" class="gs-upd-fill"></div></div>'
-                  + '<p id="gs-upd-msg" class="gs-upd-msg"></p>'
-                  + '<div id="gs-upd-acoes" class="gs-upd-acoes" hidden>'
-                  +   '<button type="button" id="gs-upd-retry" class="botao" style="padding:6px 12px;font-size:.8rem">🔄 Tentar novamente</button>'
-                  +   '<a href="download.php" class="botao secundario" style="padding:6px 12px;font-size:.8rem">⬇️ Baixar instalador (.exe)</a>'
-                  + '</div>';
+                    + '<strong id="gs-upd-titulo">🔄 Atualizando GS Group</strong>'
+                    + '<span id="gs-upd-pct" class="gs-upd-pct">0%</span>'
+                    + '<button type="button" id="gs-upd-fechar" class="gs-toast-fechar" hidden title="Fechar aviso">✕</button>'
+                    + '</div>'
+                    + '<div id="gs-upd-track" class="gs-upd-track"><div id="gs-upd-fill" class="gs-upd-fill"></div></div>'
+                    + '<p id="gs-upd-msg" class="gs-upd-msg"></p>'
+                    + '<div id="gs-upd-acoes" class="gs-upd-acoes" hidden>'
+                    + '<button type="button" id="gs-upd-reiniciar" class="botao" hidden style="padding:7px 14px;font-size:.82rem">🔄 Reiniciar programa para aplicar</button>'
+                    + '<button type="button" id="gs-upd-retry" class="botao" style="padding:6px 12px;font-size:.8rem">🔄 Tentar novamente</button>'
+                    + '<a id="gs-upd-manual" href="download.php" class="botao secundario" style="padding:6px 12px;font-size:.8rem">⬇️ Baixar instalador (.exe)</a>'
+                    + '</div>';
                 document.body.appendChild(barraUpd);
 
                 barraUpd.querySelector('#gs-upd-fechar').addEventListener('click', function () {
                     barraUpd.hidden = true;
+                    barraUpd.style.display = 'none';
+                });
+                barraUpd.querySelector('#gs-upd-reiniciar').addEventListener('click', function () {
+                    if (window.gsUpdater && window.gsUpdater.reiniciar) {
+                        window.gsUpdater.reiniciar();
+                    }
                 });
                 barraUpd.querySelector('#gs-upd-retry').addEventListener('click', function () {
                     window.gsUpdater.verificar().then(function (r) {
@@ -574,26 +581,40 @@
                         if (r && r.status === 'disponivel') {
                             window.gsUpdater.instalar();
                         }
-                    }).catch(function () {});
+                    }).catch(function () { });
                 });
                 return barraUpd;
             }
 
             function atualizarBarraTela(d) {
+                var mostrar = d.status === 'baixando' || d.status === 'pronto' || d.status === 'instalando' || d.status === 'erro';
+                if (!mostrar) {
+                    if (barraUpd) {
+                        barraUpd.hidden = true;
+                        barraUpd.style.display = 'none';
+                    }
+                    return;
+                }
+
                 var el = obterBarraUpdate();
-                var tit   = el.querySelector('#gs-upd-titulo');
+                var tit = el.querySelector('#gs-upd-titulo');
                 var pctEl = el.querySelector('#gs-upd-pct');
                 var track = el.querySelector('#gs-upd-track');
-                var fill  = el.querySelector('#gs-upd-fill');
-                var msg   = el.querySelector('#gs-upd-msg');
+                var fill = el.querySelector('#gs-upd-fill');
+                var msg = el.querySelector('#gs-upd-msg');
                 var acoes = el.querySelector('#gs-upd-acoes');
-                var fech  = el.querySelector('#gs-upd-fechar');
+                var btnRei = el.querySelector('#gs-upd-reiniciar');
+                var btnRet = el.querySelector('#gs-upd-retry');
+                var lnkMan = el.querySelector('#gs-upd-manual');
+                var fech = el.querySelector('#gs-upd-fechar');
 
-                el.classList.remove('erro', 'ok');
+                el.classList.remove('erro', 'ok', 'pronto');
+                el.style.display = '';
+                el.hidden = false;
+                fech.hidden = false;
 
                 if (d.status === 'baixando') {
                     var pct = Math.max(0, Math.min(100, parseInt(d.progresso || 0, 10)));
-                    el.hidden = false;
                     tit.textContent = '🔄 Atualizando GS Group' + (d.novaVersao ? (' para v' + d.novaVersao) : '');
                     pctEl.hidden = false;
                     pctEl.textContent = pct + '%';
@@ -601,28 +622,36 @@
                     fill.style.width = pct + '%';
                     msg.textContent = 'Baixando atualização... Mantenha o aplicativo aberto.';
                     acoes.hidden = true;
-                    fech.hidden = true;
-                } else if (d.status === 'instalando') {
-                    el.hidden = false;
-                    tit.textContent = '⚙️ Instalando atualização' + (d.novaVersao ? (' v' + d.novaVersao) : '');
+                } else if (d.status === 'pronto') {
+                    el.classList.add('pronto');
+                    tit.textContent = '✅ Atualização pronta' + (d.novaVersao ? (' · v' + d.novaVersao) : '');
                     pctEl.hidden = false;
                     pctEl.textContent = '100%';
                     track.hidden = false;
                     fill.style.width = '100%';
-                    msg.textContent = 'Aplicando a nova versão e reiniciando o GS Group automaticamente...';
+                    msg.textContent = 'Download concluído sem erros! Clique no botão abaixo para reiniciar e aplicar a nova versão.';
+                    acoes.hidden = false;
+                    btnRei.hidden = false;
+                    btnRet.hidden = true;
+                    lnkMan.hidden = true;
+                } else if (d.status === 'instalando') {
+                    tit.textContent = '⚙️ Aplicando atualização' + (d.novaVersao ? (' v' + d.novaVersao) : '');
+                    pctEl.hidden = false;
+                    pctEl.textContent = '100%';
+                    track.hidden = false;
+                    fill.style.width = '100%';
+                    msg.textContent = 'Reiniciando o GS Group para aplicar as atualizações...';
                     acoes.hidden = true;
-                    fech.hidden = true;
                 } else if (d.status === 'erro') {
-                    el.hidden = false;
                     el.classList.add('erro');
                     tit.textContent = '⚠️ Falha ao atualizar o GS Group';
                     pctEl.hidden = true;
                     track.hidden = true;
                     msg.textContent = d.erro || 'Não foi possível concluir a atualização automática. Verifique sua conexão ou baixe o instalador manualmente.';
                     acoes.hidden = false;
-                    fech.hidden = false;
-                } else {
-                    el.hidden = true;
+                    btnRei.hidden = true;
+                    btnRet.hidden = false;
+                    lnkMan.hidden = false;
                 }
             }
 
@@ -650,6 +679,10 @@
                     btnUpd.disabled = true;
                     txtUpd.textContent = '⬇️ ' + (d.progresso || 0) + '%';
                     btnUpd.title = 'Baixando atualização automática...';
+                } else if (d.status === 'pronto') {
+                    btnUpd.classList.add('disponivel');
+                    txtUpd.textContent = '🔄 Reiniciar' + (d.novaVersao ? (' v' + d.novaVersao) : '');
+                    btnUpd.title = 'Atualização baixada (100%). Clique para reiniciar e aplicar.';
                 } else if (d.status === 'instalando') {
                     btnUpd.classList.add('baixando');
                     btnUpd.disabled = true;
@@ -675,14 +708,16 @@
             }
 
             window.gsUpdater.aoMudar(renderUpdate);
-            window.gsUpdater.estado().then(renderUpdate).catch(function () {});
+            window.gsUpdater.estado().then(renderUpdate).catch(function () { });
 
             btnUpd.addEventListener('click', function () {
                 if (estadoUpd.status === 'baixando' || estadoUpd.status === 'instalando' || estadoUpd.status === 'verificando') return;
-                if (estadoUpd.status === 'disponivel') {
+                if (estadoUpd.status === 'pronto') {
+                    atualizarBarraTela(estadoUpd);
+                } else if (estadoUpd.status === 'disponivel') {
                     window.gsUpdater.instalar();
                 } else {
-                    window.gsUpdater.verificar().then(renderUpdate).catch(function () {});
+                    window.gsUpdater.verificar().then(renderUpdate).catch(function () { });
                 }
             });
         }
