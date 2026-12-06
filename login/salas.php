@@ -67,6 +67,20 @@ function pode_excluir_card($papel, $card, $uid) {
     return $n === 2 && (int) $card['autor_id'] === $uid;
 }
 
+// Pode inspecionar e aprovar uma tarefa concluída: dono da task, dono da sala, gerente (nv. 4) ou papel de nível superior ao autor/responsável
+function pode_inspecionar_card($papel, $card, $uid, $papeisPorUid = []) {
+    if ((int) $card['autor_id'] === (int) $uid) return true;
+    $meuNiv = nivel_papel($papel);
+    if ($papel === 'dono' || $meuNiv >= 4) return true;
+    if ($meuNiv >= 3) {
+        $papelAutor = $papeisPorUid[(int) $card['autor_id']] ?? 'colaborador';
+        $papelResp  = !empty($card['responsavel_id']) ? ($papeisPorUid[(int) $card['responsavel_id']] ?? 'colaborador') : 'colaborador';
+        $nivBase = max(nivel_papel($papelAutor), nivel_papel($papelResp));
+        return $meuNiv > $nivBase;
+    }
+    return false;
+}
+
 // ===== Processamento de ações =====
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $acao   = $_POST['acao'] ?? '';
@@ -236,20 +250,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $pdo->prepare('DELETE FROM sala_quadro WHERE id = ?')->execute([$itemId]);
             voltar_sala($salaId, 'Lembrete removido do quadro.');
+
+        case 'inspecionar_item':
+            $itemId = (int) ($_POST['item_id'] ?? 0);
+            $obs    = trim($_POST['observacao'] ?? '');
+            $s = $pdo->prepare('SELECT * FROM sala_quadro WHERE id = ? AND sala_id = ?');
+            $s->execute([$itemId, $salaId]);
+            $card = $s->fetch();
+            if (!$card || $card['status'] !== 'concluido') {
+                voltar_sala($salaId, 'Apenas atividades na coluna Concluído podem ser inspecionadas.', true);
+            }
+            $papeisSalaPost = [(int) $sala['dono_id'] => 'dono'];
+            $sP = $pdo->prepare("SELECT usuario_id, permissao FROM sala_membros WHERE sala_id = ? AND status = 'aceito'");
+            $sP->execute([$salaId]);
+            foreach ($sP->fetchAll() as $rp) {
+                $papeisSalaPost[(int) $rp['usuario_id']] = $rp['permissao'];
+            }
+            if (!pode_inspecionar_card($meuPapel, $card, $uid, $papeisSalaPost)) {
+                voltar_sala($salaId, 'Apenas alguém de nível superior ou o dono da atividade pode inspecionar e aprovar.', true);
+            }
+            $pdo->prepare("UPDATE sala_quadro
+                           SET status = 'arquivado', inspecionado_por = ?, inspecionado_em = " . PG_NOW_UTC . ", observacao_inspecao = ?
+                           WHERE id = ?")
+                ->execute([$uid, mb_substr($obs, 0, 240), $itemId]);
+            registrar_evento_sala($salaId, $uid, "inspecionou e aprovou \"{$card['titulo']}\" (enviada ao Histórico de Progresso)");
+            voltar_sala($salaId, "Atividade \"{$card['titulo']}\" aprovada e movida para o Histórico de Progresso!");
+
+        case 'reabrir_item':
+            $itemId = (int) ($_POST['item_id'] ?? 0);
+            $s = $pdo->prepare('SELECT * FROM sala_quadro WHERE id = ? AND sala_id = ?');
+            $s->execute([$itemId, $salaId]);
+            $card = $s->fetch();
+            if (!$card || $card['status'] !== 'arquivado' || !pode_editar_card($meuPapel, $card, $uid)) {
+                voltar_sala($salaId, 'Sem permissão para reabrir esta atividade.', true, 'historico');
+            }
+            $pdo->prepare("UPDATE sala_quadro SET status = 'andamento', inspecionado_por = NULL, inspecionado_em = '', observacao_inspecao = '' WHERE id = ?")
+                ->execute([$itemId]);
+            registrar_evento_sala($salaId, $uid, "reabriu \"{$card['titulo']}\" do histórico para o quadro");
+            voltar_sala($salaId, "Atividade \"{$card['titulo']}\" reaberta no quadro!", false, 'quadro');
     }
 }
 
 // ===== Listagem de salas do usuário (próprias e convidadas) =====
 $s = $pdo->prepare("SELECT s.*, 'dono' AS meu_papel,
                     (SELECT COUNT(*) FROM sala_membros m WHERE m.sala_id = s.id AND m.status = 'aceito') + 1 AS qtd_membros,
-                    (SELECT COUNT(*) FROM sala_quadro q WHERE q.sala_id = s.id AND q.status <> 'concluido') AS qtd_abertos
+                    (SELECT COUNT(*) FROM sala_quadro q WHERE q.sala_id = s.id AND q.status NOT IN ('concluido', 'arquivado')) AS qtd_abertos
                     FROM salas s WHERE s.dono_id = ? ORDER BY LOWER(s.nome), s.nome");
 $s->execute([$uid]);
 $minhasSalas = $s->fetchAll();
 
 $s = $pdo->prepare("SELECT s.*, m.permissao AS meu_papel, d.nome AS dono_nome,
                     (SELECT COUNT(*) FROM sala_membros m2 WHERE m2.sala_id = s.id AND m2.status = 'aceito') + 1 AS qtd_membros,
-                    (SELECT COUNT(*) FROM sala_quadro q WHERE q.sala_id = s.id AND q.status <> 'concluido') AS qtd_abertos
+                    (SELECT COUNT(*) FROM sala_quadro q WHERE q.sala_id = s.id AND q.status NOT IN ('concluido', 'arquivado')) AS qtd_abertos
                     FROM salas s
                     JOIN sala_membros m ON m.sala_id = s.id AND m.usuario_id = ? AND m.status = 'aceito'
                     JOIN usuarios d ON d.id = s.dono_id
@@ -260,7 +312,7 @@ $salasConvidadas = $s->fetchAll();
 // Sala selecionada
 $salaAtual = null;
 $meuPapel  = null;
-$aba       = in_array($_GET['aba'] ?? '', ['quadro', 'chat', 'membros'], true) ? $_GET['aba'] : 'quadro';
+$aba       = in_array($_GET['aba'] ?? '', ['quadro', 'historico', 'chat', 'membros'], true) ? $_GET['aba'] : 'quadro';
 $criandoSala = isset($_GET['nova']);
 
 if (isset($_GET['sala'])) {
@@ -282,6 +334,8 @@ $membros = [];
 $convitesPendentes = [];
 $visualizacoesSala = [];
 $colunas = ['fazer' => [], 'andamento' => [], 'concluido' => []];
+$historicoProgresso = [];
+$papeisPorUid = [];
 $editItem = null;
 
 if ($salaAtual) {
@@ -295,13 +349,14 @@ if ($salaAtual) {
                        ultimo_acesso = EXCLUDED.ultimo_acesso")
         ->execute([$sid, $uid]);
 
+    $limiteSalaOnline = gmdate('Y-m-d H:i:s', time() - 60);
     $sVis = $pdo->prepare("SELECT v.usuario_id, v.visualizacoes, v.primeira_vez, v.ultimo_acesso,
                                   u.nome, u.cor, u.foto, u.ultimo_acesso AS user_ultimo_acesso, u.status_online
                            FROM sala_visualizacoes v
                            JOIN usuarios u ON u.id = v.usuario_id
-                           WHERE v.sala_id = ?
-                           ORDER BY v.ultimo_acesso DESC");
-    $sVis->execute([$sid]);
+                           WHERE v.sala_id = ? AND u.status_online = 1 AND v.ultimo_acesso >= ?
+                           ORDER BY LOWER(u.nome), u.nome");
+    $sVis->execute([$sid, $limiteSalaOnline]);
     $visualizacoesSala = $sVis->fetchAll();
 
     // Dono + membros aceitos
@@ -317,24 +372,36 @@ if ($salaAtual) {
         if (($m['status'] ?? 'aceito') === 'pendente') $convitesPendentes[] = $m;
         else $membros[] = $m;
     }
+    foreach ($membros as $mb) {
+        $papeisPorUid[(int) $mb['id']] = $mb['permissao'];
+    }
 
-    // Cards do quadro
+    // Cards do quadro (ativos + histórico de progresso aprovado)
     $s = $pdo->prepare("SELECT q.*,
                         a.nome AS autor_nome, a.cor AS autor_cor, a.foto AS autor_foto,
-                        r.nome AS resp_nome,  r.cor AS resp_cor,  r.foto AS resp_foto
+                        r.nome AS resp_nome,  r.cor AS resp_cor,  r.foto AS resp_foto,
+                        i.nome AS insp_nome,  i.cor AS insp_cor,  i.foto AS insp_foto
                         FROM sala_quadro q
                         JOIN usuarios a ON a.id = q.autor_id
                         LEFT JOIN usuarios r ON r.id = q.responsavel_id
+                        LEFT JOIN usuarios i ON i.id = q.inspecionado_por
                         WHERE q.sala_id = ?
                         ORDER BY CASE q.prioridade WHEN 'alta' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, q.id DESC");
     $s->execute([$sid]);
     foreach ($s->fetchAll() as $c) {
+        if ($c['status'] === 'arquivado') {
+            $historicoProgresso[] = $c;
+            continue;
+        }
         $st = isset($colunas[$c['status']]) ? $c['status'] : 'fazer';
         $colunas[$st][] = $c;
         if (isset($_GET['editar_item']) && (int) $_GET['editar_item'] === (int) $c['id'] && pode_editar_card($meuPapel, $c, $uid)) {
             $editItem = $c;
         }
     }
+    usort($historicoProgresso, function ($a, $b) {
+        return strcmp((string) $b['inspecionado_em'], (string) $a['inspecionado_em']) ?: ((int) $b['id'] <=> (int) $a['id']);
+    });
 }
 
 $meuNivel   = $meuPapel ? nivel_papel($meuPapel) : 0;
@@ -468,8 +535,8 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                     </div>
 
                     <div class="sala-topo-acoes">
-                        <button type="button" class="btn-vistos" id="btn-vistos-sala" title="Ver quem visualizou esta sala">
-                            👁️ <span><?= count($visualizacoesSala) ?></span>
+                        <button type="button" class="btn-vistos" id="btn-vistos-sala" title="Ver quem está trabalhando online nesta sala agora">
+                            🟢 <span id="qtd-online-sala"><?= count($visualizacoesSala) ?></span>
                         </button>
 
                         <div class="membros-pilha" title="<?= count($membros) ?> participante(s)">
@@ -483,6 +550,7 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
 
                         <div class="auth-tabs">
                             <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>" class="<?= $aba === 'quadro' ? 'ativo' : '' ?>">📋 Quadro</a>
+                            <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;aba=historico" class="<?= $aba === 'historico' ? 'ativo' : '' ?>">📜 Histórico (<?= count($historicoProgresso) ?>)</a>
                             <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;aba=chat" class="<?= $aba === 'chat' ? 'ativo' : '' ?>">💬 Chat <span id="chat-badge" class="badge-alerta" hidden>0</span></a>
                             <a href="salas.php?sala=<?= (int) $salaAtual['id'] ?>&amp;aba=membros" class="<?= $aba === 'membros' ? 'ativo' : '' ?>">👥 Membros (<?= count($membros) ?>)</a>
                         </div>
@@ -522,6 +590,81 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                             <input type="text" id="chat-input" maxlength="1000" required autocomplete="off" placeholder="Escreva uma mensagem... Use @ para marcar alguém">
                             <button type="submit">Enviar ➤</button>
                         </form>
+                    </div>
+
+                <?php elseif ($aba === 'historico'):
+                    $qtdAtivasSala = count($colunas['fazer']) + count($colunas['andamento']) + count($colunas['concluido']);
+                    $qtdAprovadas  = count($historicoProgresso);
+                    $totalTasksSala = $qtdAtivasSala + $qtdAprovadas;
+                    $pctProgresso  = $totalTasksSala > 0 ? round(($qtdAprovadas / $totalTasksSala) * 100) : 0;
+                ?>
+                    <!-- ===== Aba: Histórico de Progresso (Atividades Inspecionadas e Concluídas) ===== -->
+                    <div class="notas-inicio">
+                        <section class="card hist-resumo-card">
+                            <div class="admin-topo">
+                                <div>
+                                    <h2>📜 Histórico de Progresso</h2>
+                                    <p class="suave" style="font-size:.88rem">Atividades concluídas e aprovadas após inspeção pelo dono da task ou nível superior.</p>
+                                </div>
+                                <div class="hist-stats-pills">
+                                    <span class="pill ok-pill">✅ Aprovadas: <strong><?= $qtdAprovadas ?></strong></span>
+                                    <span class="pill">📋 No quadro: <strong><?= $qtdAtivasSala ?></strong></span>
+                                    <span class="pill">📈 Progresso: <strong><?= $pctProgresso ?>%</strong></span>
+                                </div>
+                            </div>
+                            <div class="hist-prog-track" title="<?= $pctProgresso ?>% das atividades concluídas e aprovadas">
+                                <span style="width: <?= $pctProgresso ?>%"></span>
+                            </div>
+                        </section>
+
+                        <?php if ($historicoProgresso): ?>
+                            <div class="hist-lista">
+                                <?php foreach ($historicoProgresso as $h):
+                                    $podeReabrir = pode_editar_card($meuPapel, $h, $uid);
+                                ?>
+                                    <article class="card hist-item prio-<?= e($h['prioridade']) ?>">
+                                        <div class="hist-item-topo">
+                                            <div class="hist-item-tit">
+                                                <span class="status-pill ok-pill">✅ Concluída e inspecionada</span>
+                                                <span class="prio-pill"><?= $prioLabels[$h['prioridade']] ?? '🔵 Normal' ?></span>
+                                                <h3><?= e($h['titulo']) ?></h3>
+                                            </div>
+                                            <?php if ($podeReabrir): ?>
+                                                <form method="post" style="margin:0" onsubmit="return confirm('Reabrir esta atividade no quadro?')">
+                                                    <?= csrf_campo() ?>
+                                                    <input type="hidden" name="acao" value="reabrir_item">
+                                                    <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                                    <input type="hidden" name="item_id" value="<?= (int) $h['id'] ?>">
+                                                    <button type="submit" class="botao secundario" style="padding:5px 11px; font-size:.78rem">↩️ Reabrir</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </div>
+
+                                        <?php if ($h['descricao'] !== ''): ?>
+                                            <p class="k-desc"><?= nl2br(e($h['descricao'])) ?></p>
+                                        <?php endif; ?>
+
+                                        <?php if (!empty($h['observacao_inspecao'])): ?>
+                                            <p class="hist-obs">💬 <strong>Inspeção:</strong> <?= e($h['observacao_inspecao']) ?></p>
+                                        <?php endif; ?>
+
+                                        <footer class="hist-item-foot">
+                                            <span>✍️ Criada por <strong><?= e($h['autor_nome']) ?></strong></span>
+                                            <?php if (!empty($h['resp_nome'])): ?>
+                                                <span>👤 Responsável: <strong><?= e($h['resp_nome']) ?></strong></span>
+                                            <?php endif; ?>
+                                            <span>🔍 Inspecionada por <strong><?= e($h['insp_nome'] ?: $h['autor_nome']) ?></strong><?= !empty($h['inspecionado_em']) ? (' em ' . e(data_br($h['inspecionado_em']))) : '' ?></span>
+                                        </footer>
+                                    </article>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php else: ?>
+                            <section class="card" style="text-align:center; padding: 36px 24px">
+                                <div style="font-size:2rem; margin-bottom:8px">📜</div>
+                                <strong>Nenhuma atividade aprovada no histórico ainda.</strong>
+                                <p class="suave" style="font-size:.88rem; margin-top:4px">Quando uma atividade chegar na coluna <strong>✅ Concluído</strong>, o dono da task ou alguém de nível superior pode clicar em <strong>🔍 Inspecionar e aprovar</strong> para arquivá-la aqui.</p>
+                            </section>
+                        <?php endif; ?>
                     </div>
 
                 <?php elseif ($aba === 'membros'): ?>
@@ -799,6 +942,24 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                                                         <?php endif; ?>
                                                     </span>
                                                 </footer>
+
+                                                <?php if ($colKey === 'concluido'):
+                                                    $podeInsp = pode_inspecionar_card($meuPapel, $c, $uid, $papeisPorUid);
+                                                ?>
+                                                    <div class="k-inspecao">
+                                                        <?php if ($podeInsp): ?>
+                                                            <form method="post" class="k-insp-form" onsubmit="return confirm('Aprovar inspeção de &quot;<?= e($c['titulo']) ?>&quot; e mover para o Histórico de Progresso?')">
+                                                                <?= csrf_campo() ?>
+                                                                <input type="hidden" name="acao" value="inspecionar_item">
+                                                                <input type="hidden" name="sala_id" value="<?= (int) $salaAtual['id'] ?>">
+                                                                <input type="hidden" name="item_id" value="<?= (int) $c['id'] ?>">
+                                                                <button type="submit" class="btn-inspecionar" title="Inspecionar, aprovar e mover para o Histórico de Progresso">🔍 Inspecionar e aprovar</button>
+                                                            </form>
+                                                        <?php else: ?>
+                                                            <span class="suave" style="font-size:.74rem">⏳ Aguardando inspeção do dono da task ou nível superior</span>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                <?php endif; ?>
                                             </article>
                                         <?php endforeach; ?>
                                     </div>
@@ -883,16 +1044,20 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
             return '<span class="' + c + '" style="background:' + esc(u.cor) + '">' + esc(u.inicial) + '</span>';
         }
 
+        var modoModalAtual = '';
         function abrirModalVistos(titulo, lista, modo) {
             if (!vistosOverlay || !vistosCorpo) return;
+            modoModalAtual = modo || '';
             if (vistosTitulo) vistosTitulo.textContent = titulo;
             if (!lista || !lista.length) {
-                vistosCorpo.innerHTML = '<p class="suave" style="text-align:center;padding:18px 0">Nenhuma visualização registrada ainda.</p>';
+                vistosCorpo.innerHTML = '<p class="suave" style="text-align:center;padding:18px 0">'
+                    + (modo === 'sala' ? 'Ninguém trabalhando online nesta sala no momento.' : 'Nenhuma visualização registrada ainda.')
+                    + '</p>';
             } else {
                 vistosCorpo.innerHTML = '<div class="vistos-lista">' + lista.map(function (u) {
                     var detalhe = modo === 'chat'
                         ? (u.visto_em ? '✓✓ Visto em ' + esc(u.visto_em) : '✓✓ Visualizou')
-                        : (u.visualizacoes + (u.visualizacoes === 1 ? ' acesso' : ' acessos') + ' · último em ' + esc(u.ultimo_acesso));
+                        : '🟢 Trabalhando online agora nesta sala';
                     return '<div class="visto-item">'
                          +   '<div class="amigo-esq">'
                          +     avatarHtml(u, 'mini-av')
@@ -915,7 +1080,7 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
         }
         if (btnVistosSala) {
             btnVistosSala.addEventListener('click', function () {
-                abrirModalVistos('👁️ Quem visualizou a sala (' + visualizacoesSala.length + ')', visualizacoesSala, 'sala');
+                abrirModalVistos('🟢 Online nesta sala (' + visualizacoesSala.length + ')', visualizacoesSala, 'sala');
             });
         }
 
@@ -1185,6 +1350,15 @@ $prioLabels = ['baixa' => '⚪ Baixa', 'normal' => '🔵 Normal', 'alta' => '�
                             naoLidas += novas;
                             chatBadge.textContent = naoLidas;
                             chatBadge.hidden = false;
+                        }
+                    }
+
+                    if (d.online_na_sala) {
+                        visualizacoesSala = d.online_na_sala;
+                        var qtdOnEl = document.getElementById('qtd-online-sala');
+                        if (qtdOnEl) qtdOnEl.textContent = visualizacoesSala.length;
+                        if (vistosOverlay && !vistosOverlay.hidden && modoModalAtual === 'sala') {
+                            abrirModalVistos('🟢 Online nesta sala (' + visualizacoesSala.length + ')', visualizacoesSala, 'sala');
                         }
                     }
 

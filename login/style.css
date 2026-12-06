@@ -5314,6 +5314,128 @@ body.app,
     background: linear-gradient(90deg, #059669, #10b981);
 }
 
+/* ===== Inspeção de atividades e Histórico de Progresso nas Salas ===== */
+.k-inspecao {
+    padding-top: 8px;
+    border-top: 1px dashed var(--borda);
+    display: flex;
+    align-items: center;
+}
+
+.k-insp-form {
+    width: 100%;
+    margin: 0;
+}
+
+.btn-inspecionar {
+    width: 100%;
+    padding: 7px 12px;
+    border-radius: 7px;
+    border: 1px solid rgba(16, 185, 129, .45);
+    background: rgba(16, 185, 129, .14);
+    color: #059669;
+    font-size: .8rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: none;
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+
+.btn-inspecionar:hover {
+    background: #10b981;
+    border-color: #10b981;
+    color: #fff;
+    transform: none;
+    box-shadow: none;
+}
+
+:root[data-theme="dark"] .btn-inspecionar {
+    color: #6ee7b7;
+}
+
+:root[data-theme="dark"] .btn-inspecionar:hover {
+    color: #fff;
+}
+
+.hist-resumo-card {
+    gap: 14px;
+}
+
+.hist-stats-pills {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.hist-prog-track {
+    width: 100%;
+    height: 10px;
+    border-radius: 999px;
+    background: var(--superficie-2);
+    border: 1px solid var(--borda);
+    overflow: hidden;
+}
+
+.hist-prog-track span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--primaria), #10b981);
+    transition: width .3s ease;
+}
+
+.hist-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.hist-item {
+    padding: 16px 20px;
+    gap: 10px;
+    border-left: 4px solid #10b981;
+}
+
+.hist-item-topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.hist-item-tit {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.hist-item-tit h3 {
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.hist-obs {
+    font-size: .84rem;
+    padding: 8px 12px;
+    border-radius: 7px;
+    background: var(--superficie-2);
+    border: 1px solid var(--borda);
+}
+
+.hist-item-foot {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: .78rem;
+    color: var(--texto-suave);
+    padding-top: 8px;
+    border-top: 1px solid var(--borda);
+}
+
 .gs-upd-topo {
     display: flex;
     align-items: center;

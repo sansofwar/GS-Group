@@ -135,14 +135,41 @@ foreach ($sLeit->fetchAll() as $lr) {
     ];
 }
 
+// Registra presença ativa na sala (para listar quem está trabalhando online nesta sala agora)
+$pdo->prepare("INSERT INTO sala_visualizacoes (sala_id, usuario_id, visualizacoes, primeira_vez, ultimo_acesso)
+               VALUES (?, ?, 1, " . PG_NOW_UTC . ", " . PG_NOW_UTC . ")
+               ON CONFLICT (sala_id, usuario_id) DO UPDATE SET
+                   ultimo_acesso = EXCLUDED.ultimo_acesso")
+    ->execute([$salaId, $uid]);
+
+$limiteSalaOnline = gmdate('Y-m-d H:i:s', time() - 60);
+$sOnSala = $pdo->prepare("SELECT v.usuario_id, v.ultimo_acesso, u.nome, u.cor, u.foto
+                          FROM sala_visualizacoes v
+                          JOIN usuarios u ON u.id = v.usuario_id
+                          WHERE v.sala_id = ? AND u.status_online = 1 AND v.ultimo_acesso >= ?
+                          ORDER BY LOWER(u.nome), u.nome");
+$sOnSala->execute([$salaId, $limiteSalaOnline]);
+$onlineNaSala = [];
+foreach ($sOnSala->fetchAll() as $os) {
+    $onlineNaSala[] = [
+        'usuario_id'    => (int) $os['usuario_id'],
+        'nome'          => $os['nome'],
+        'inicial'       => inicial($os['nome']),
+        'cor'           => cor_valida($os['cor']),
+        'foto'          => arquivo_upload_existe($os['foto'] ?? '') ? $os['foto'] : '',
+        'ultimo_acesso' => data_br($os['ultimo_acesso']),
+    ];
+}
+
 // Assinatura simples do quadro para detectar atualizações feitas por colegas
 $qStmt = $pdo->prepare("SELECT id, titulo, status, prioridade, responsavel_id, data_hora FROM sala_quadro WHERE sala_id = ? ORDER BY id");
 $qStmt->execute([$salaId]);
 $quadroHash = md5(json_encode($qStmt->fetchAll()));
 
 echo json_encode([
-    'mensagens'   => $lista,
-    'ultimo_id'   => $maxId,
-    'leituras'    => $leituras,
-    'quadro_hash' => $quadroHash,
+    'mensagens'      => $lista,
+    'ultimo_id'      => $maxId,
+    'leituras'       => $leituras,
+    'online_na_sala' => $onlineNaSala,
+    'quadro_hash'    => $quadroHash,
 ], JSON_UNESCAPED_UNICODE);

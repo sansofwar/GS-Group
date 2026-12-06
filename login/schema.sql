@@ -114,16 +114,19 @@ CREATE TABLE IF NOT EXISTS sala_membros (
 );
 
 CREATE TABLE IF NOT EXISTS sala_quadro (
-    id             SERIAL PRIMARY KEY,
-    sala_id        INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
-    autor_id       INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    responsavel_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
-    titulo         TEXT NOT NULL,
-    descricao      TEXT NOT NULL DEFAULT '',
-    data_hora      TEXT NOT NULL DEFAULT '',
-    prioridade     TEXT NOT NULL DEFAULT 'normal',
-    status         TEXT NOT NULL DEFAULT 'fazer',
-    criado_em      TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    id                  SERIAL PRIMARY KEY,
+    sala_id             INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+    autor_id            INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    responsavel_id      INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    titulo              TEXT NOT NULL,
+    descricao           TEXT NOT NULL DEFAULT '',
+    data_hora           TEXT NOT NULL DEFAULT '',
+    prioridade          TEXT NOT NULL DEFAULT 'normal',
+    status              TEXT NOT NULL DEFAULT 'fazer',
+    inspecionado_por    INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    inspecionado_em     TEXT NOT NULL DEFAULT '',
+    observacao_inspecao TEXT NOT NULL DEFAULT '',
+    criado_em           TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
 );
 
 CREATE TABLE IF NOT EXISTS tokens_login (

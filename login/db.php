@@ -67,7 +67,7 @@ try {
 }
 
 // Inicialização única do schema e índices (evita ~33 comandos DDL a cada requisição)
-$schemaMarker = sys_get_temp_dir() . '/gs_group_schema_v5_' . md5($dsn) . '.ok';
+$schemaMarker = sys_get_temp_dir() . '/gs_group_schema_v6_' . md5($dsn) . '.ok';
 if (!is_file($schemaMarker)) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS usuarios (
         id            SERIAL PRIMARY KEY,
@@ -197,17 +197,23 @@ if (!is_file($schemaMarker)) {
     $pdo->exec("ALTER TABLE sala_membros ADD COLUMN IF NOT EXISTS notificado INTEGER NOT NULL DEFAULT 0");
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS sala_quadro (
-        id             SERIAL PRIMARY KEY,
-        sala_id        INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
-        autor_id       INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-        responsavel_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
-        titulo         TEXT NOT NULL,
-        descricao      TEXT NOT NULL DEFAULT '',
-        data_hora      TEXT NOT NULL DEFAULT '',
-        prioridade     TEXT NOT NULL DEFAULT 'normal',
-        status         TEXT NOT NULL DEFAULT 'fazer',
-        criado_em      TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+        id                  SERIAL PRIMARY KEY,
+        sala_id             INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        autor_id            INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        responsavel_id      INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        titulo              TEXT NOT NULL,
+        descricao           TEXT NOT NULL DEFAULT '',
+        data_hora           TEXT NOT NULL DEFAULT '',
+        prioridade          TEXT NOT NULL DEFAULT 'normal',
+        status              TEXT NOT NULL DEFAULT 'fazer',
+        inspecionado_por    INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        inspecionado_em     TEXT NOT NULL DEFAULT '',
+        observacao_inspecao TEXT NOT NULL DEFAULT '',
+        criado_em           TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
     )");
+    $pdo->exec("ALTER TABLE sala_quadro ADD COLUMN IF NOT EXISTS inspecionado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL");
+    $pdo->exec("ALTER TABLE sala_quadro ADD COLUMN IF NOT EXISTS inspecionado_em TEXT NOT NULL DEFAULT ''");
+    $pdo->exec("ALTER TABLE sala_quadro ADD COLUMN IF NOT EXISTS observacao_inspecao TEXT NOT NULL DEFAULT ''");
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS tokens_login (
         id         SERIAL PRIMARY KEY,
