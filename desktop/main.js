@@ -85,7 +85,7 @@ function criarAtalhos(exe) {
             shell.writeShortcutLink(lnk, 'create', {
                 target: exe,
                 cwd: path.dirname(exe),
-                description: 'GS Group — Anotações, lembretes, salas e amigos',
+                description: 'GS Group — Anotações, lembretes, projetos e amigos',
                 icon: icone,
                 iconIndex: 0,
                 appUserModelId: APP_ID,
@@ -888,7 +888,7 @@ function atualizarMenuBandeja() {
         { label: '🏠 Home',      click: () => abrirRota('/painel.php') },
         { label: '🗒️ Anotações', click: () => abrirRota('/anotacoes.php') },
         { label: '⏰ Lembretes', click: () => abrirRota('/lembretes.php') },
-        { label: '🏢 Salas',     click: () => abrirRota('/salas.php') },
+        { label: '📁 Projetos',  click: () => abrirRota('/projetos.php') },
         { type: 'separator' },
         { label: '⚙️ Trocar servidor (Localhost / Dedicado)...', click: () => abrirConfigServidor() },
         { label: `🔄 Verificar atualizações (v${app.getVersion()})`, click: () => verificarAtualizacao(false) },
@@ -973,7 +973,7 @@ async function criarJanela() {
                 avisouBandeja = true;
                 new Notification({
                     title: 'GS Group continua em segundo plano',
-                    body: 'Seus lembretes e mensagens das salas continuarão notificando. Clique no ícone da bandeja para reabrir ou sair.',
+                    body: 'Seus lembretes e mensagens dos projetos continuarão notificando. Clique no ícone da bandeja para reabrir ou sair.',
                     icon: ICONE,
                 }).show();
             }

@@ -1,7 +1,7 @@
 {
   "name": "gs-group-offline",
-  "version": "1.6.0",
-  "releaseNotes": "Barra retrátil de Amigos e Chat integrado, projeção contábil retrátil com meses livres e exportação detalhada, backup automático na virada do mês na pasta de usuário (incluindo banco SQLite), vínculo de notas nas salas e correção dos badges 0.",
+  "version": "1.8.1",
+  "releaseNotes": "Contabilidade 100% individualizada por projeto (KPIs, gráficos, fixos, projeções e exportações) e seletor de projetos movido para o topo da tela Contábil.",
   "description": "GS Group Offline — Aplicativo Desktop instalável com banco de dados local",
   "main": "main.js"
 }

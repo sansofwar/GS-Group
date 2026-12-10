@@ -94,12 +94,86 @@ CREATE TABLE IF NOT EXISTS lembretes (
 );
 
 CREATE TABLE IF NOT EXISTS salas (
-    id        SERIAL PRIMARY KEY,
-    dono_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    nome      TEXT NOT NULL,
-    descricao TEXT NOT NULL DEFAULT '',
-    cor       TEXT NOT NULL DEFAULT '#4f46e5',
-    criado_em TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    id         SERIAL PRIMARY KEY,
+    dono_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    nome       TEXT NOT NULL,
+    descricao  TEXT NOT NULL DEFAULT '',
+    cor        TEXT NOT NULL DEFAULT '#4f46e5',
+    status     TEXT NOT NULL DEFAULT 'ativo',
+    prioridade TEXT NOT NULL DEFAULT 'normal',
+    prazo      TEXT NOT NULL DEFAULT '',
+    orcamento  NUMERIC(12,2) NOT NULL DEFAULT 0,
+    criado_em  TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+CREATE TABLE IF NOT EXISTS projeto_marcos (
+    id         SERIAL PRIMARY KEY,
+    sala_id    INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+    titulo     TEXT NOT NULL,
+    descricao  TEXT NOT NULL DEFAULT '',
+    prazo      TEXT NOT NULL DEFAULT '',
+    concluido  INTEGER NOT NULL DEFAULT 0,
+    criado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em  TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+CREATE TABLE IF NOT EXISTS projeto_configuracoes (
+    id      SERIAL PRIMARY KEY,
+    sala_id INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+    chave   TEXT NOT NULL,
+    valor   TEXT NOT NULL DEFAULT '',
+    UNIQUE(sala_id, chave)
+);
+
+CREATE TABLE IF NOT EXISTS projeto_terminais (
+    id         SERIAL PRIMARY KEY,
+    sala_id    INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+    nome       TEXT NOT NULL DEFAULT 'Terminal #1',
+    cwd        TEXT NOT NULL DEFAULT '',
+    porta      INTEGER DEFAULT NULL,
+    pid        INTEGER DEFAULT NULL,
+    criado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em  TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+CREATE TABLE IF NOT EXISTS projeto_terminal_logs (
+    id          SERIAL PRIMARY KEY,
+    terminal_id INTEGER NOT NULL REFERENCES projeto_terminais(id) ON DELETE CASCADE,
+    sala_id     INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+    usuario_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    comando     TEXT NOT NULL DEFAULT '',
+    saida       TEXT NOT NULL DEFAULT '',
+    codigo_exit INTEGER NOT NULL DEFAULT 0,
+    cwd         TEXT NOT NULL DEFAULT '',
+    criado_em   TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+CREATE TABLE IF NOT EXISTS projeto_servidores (
+    id                SERIAL PRIMARY KEY,
+    sala_id           INTEGER NOT NULL UNIQUE REFERENCES salas(id) ON DELETE CASCADE,
+    nome              TEXT NOT NULL DEFAULT '',
+    tipo              TEXT NOT NULL DEFAULT 'http_json',
+    host              TEXT NOT NULL DEFAULT '',
+    porta             INTEGER NOT NULL DEFAULT 0,
+    rcon_porta        INTEGER DEFAULT NULL,
+    rcon_senha        TEXT NOT NULL DEFAULT '',
+    status_url        TEXT NOT NULL DEFAULT '',
+    acao_url          TEXT NOT NULL DEFAULT '',
+    api_token         TEXT NOT NULL DEFAULT '',
+    capacidade_manual INTEGER DEFAULT NULL,
+    atualizado_por    INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    atualizado_em     TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+CREATE TABLE IF NOT EXISTS projeto_servidor_logs (
+    id         SERIAL PRIMARY KEY,
+    sala_id    INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+    usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    acao       TEXT NOT NULL DEFAULT '',
+    comando    TEXT NOT NULL DEFAULT '',
+    resposta   TEXT NOT NULL DEFAULT '',
+    sucesso    INTEGER NOT NULL DEFAULT 1,
+    criado_em  TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
 );
 
 CREATE TABLE IF NOT EXISTS sala_membros (
@@ -193,6 +267,7 @@ CREATE TABLE IF NOT EXISTS contabil_fixos (
     parcelas_total     INTEGER DEFAULT NULL,
     parcelas_restantes INTEGER DEFAULT NULL,
     ativo              INTEGER NOT NULL DEFAULT 1,
+    sala_id            INTEGER REFERENCES salas(id) ON DELETE SET NULL,
     criado_em          TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
 );
 
@@ -206,6 +281,7 @@ CREATE TABLE IF NOT EXISTS contabil_lancamentos (
     data_ref   TEXT NOT NULL,
     status     TEXT NOT NULL DEFAULT 'pago',
     fixo_id    INTEGER REFERENCES contabil_fixos(id) ON DELETE SET NULL,
+    sala_id    INTEGER REFERENCES salas(id) ON DELETE SET NULL,
     criado_em  TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
 );
 
@@ -227,6 +303,13 @@ CREATE INDEX IF NOT EXISTS idx_amizades_amigo_status ON amizades(amigo_id, statu
 CREATE INDEX IF NOT EXISTS idx_amizades_usuario_status ON amizades(usuario_id, status);
 CREATE INDEX IF NOT EXISTS idx_lembretes_usuario_status_dt ON lembretes(usuario_id, concluido, data_hora);
 CREATE INDEX IF NOT EXISTS idx_salas_dono ON salas(dono_id);
+CREATE INDEX IF NOT EXISTS idx_salas_status ON salas(status);
+CREATE INDEX IF NOT EXISTS idx_projeto_marcos_sala ON projeto_marcos(sala_id, concluido);
+CREATE INDEX IF NOT EXISTS idx_contabil_lanc_sala ON contabil_lancamentos(sala_id);
+CREATE INDEX IF NOT EXISTS idx_contabil_fixos_sala ON contabil_fixos(sala_id);
+CREATE INDEX IF NOT EXISTS idx_projeto_terminais_sala ON projeto_terminais(sala_id, id);
+CREATE INDEX IF NOT EXISTS idx_projeto_term_logs_term ON projeto_terminal_logs(terminal_id, id);
+CREATE INDEX IF NOT EXISTS idx_projeto_srv_logs_sala ON projeto_servidor_logs(sala_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_sala_membros_usuario_status ON sala_membros(usuario_id, status);
 CREATE INDEX IF NOT EXISTS idx_sala_quadro_sala_status ON sala_quadro(sala_id, status);
 CREATE INDEX IF NOT EXISTS idx_sala_mensagens_sala_id ON sala_mensagens(sala_id, id);

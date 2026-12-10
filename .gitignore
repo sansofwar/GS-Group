@@ -1,3 +1,4 @@
 desktop/dist/
 .env
 login/.env
+login/workspaces/

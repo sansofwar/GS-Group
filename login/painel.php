@@ -40,7 +40,7 @@ $sLemb->execute([$uid]);
 $proximosLembretes = $sLemb->fetchAll();
 
 // 3. Salas do usuário (próprias e convidadas, até 3)
-$sSalas = $pdo->prepare("SELECT s.id, s.nome, s.cor,
+$sSalas = $pdo->prepare("SELECT s.id, s.nome, s.cor, s.status,
                                 (SELECT COUNT(*) FROM sala_quadro q WHERE q.sala_id = s.id AND q.status NOT IN ('concluido', 'arquivado')) AS abertas
                          FROM salas s
                          WHERE s.dono_id = ?
@@ -138,7 +138,7 @@ function brl_home($v) {
         <section class="home-atalhos" aria-label="Atalhos rápidos">
             <a class="home-atalho" href="anotacoes.php">🗒️ Ir para Notas</a>
             <a class="home-atalho" href="lembretes.php">⏰ Lembretes</a>
-            <a class="home-atalho" href="salas.php?nova=1">➕ Nova sala</a>
+            <a class="home-atalho" href="projetos.php?nova=1">➕ Novo projeto</a>
             <a class="home-atalho" href="amigos.php">👥 Amigos</a>
             <?php if ($resumoContabil !== null): ?>
                 <a class="home-atalho" href="contabil.php">💰 Contábil</a>
@@ -204,15 +204,15 @@ function brl_home($v) {
             <article class="card home-card">
                 <div class="home-card-topo">
                     <div>
-                        <h2>🏢 Salas de trabalho</h2>
-                        <p class="suave"><?= count($salasResumo) ?> sala(s) em destaque</p>
+                        <h2>📁 Projetos</h2>
+                        <p class="suave"><?= count($salasResumo) ?> projeto(s) em destaque</p>
                     </div>
-                    <a class="botao secundario home-btn-ir" href="salas.php">Abrir →</a>
+                    <a class="botao secundario home-btn-ir" href="projetos.php">Abrir →</a>
                 </div>
                 <?php if ($salasResumo): ?>
                     <div class="home-lista">
                         <?php foreach ($salasResumo as $sr): ?>
-                            <a class="home-item" href="salas.php?sala=<?= (int) $sr['id'] ?>">
+                            <a class="home-item" href="projetos.php?projeto=<?= (int) $sr['id'] ?>">
                                 <span class="home-item-tit">
                                     <span class="sala-dot" style="background: <?= e(cor_valida($sr['cor'])) ?>"></span>
                                     <?= e($sr['nome']) ?>
@@ -222,7 +222,7 @@ function brl_home($v) {
                         <?php endforeach; ?>
                     </div>
                 <?php else: ?>
-                    <p class="suave home-vazio">Você ainda não está em nenhuma sala. <a href="salas.php?nova=1">Criar sala →</a></p>
+                    <p class="suave home-vazio">Você ainda não está em nenhum projeto. <a href="projetos.php?nova=1">Criar projeto →</a></p>
                 <?php endif; ?>
             </article>
 
@@ -300,8 +300,8 @@ function brl_home($v) {
                             <span>Notas</span>
                             <strong><?= (int) $resumoAdmin['notas'] ?></strong>
                         </a>
-                        <a class="home-kpi" href="salas.php">
-                            <span>Salas</span>
+                        <a class="home-kpi" href="projetos.php">
+                            <span>Projetos</span>
                             <strong><?= (int) $resumoAdmin['salas'] ?></strong>
                         </a>
                     </div>

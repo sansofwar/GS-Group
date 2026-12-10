@@ -123,12 +123,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($acao === 'aceitar') {
         $pdo->prepare("UPDATE sala_membros SET status = 'aceito', notificado = 1 WHERE sala_id = ? AND usuario_id = ?")
             ->execute([$salaId, $uid]);
-        registrar_evento_sala($salaId, $uid, 'aceitou o convite e entrou na sala');
+        registrar_evento_sala($salaId, $uid, 'aceitou o convite e entrou no projeto');
         echo json_encode([
             'ok'       => true,
             'acao'     => 'aceito',
             'sala_id'  => $salaId,
-            'mensagem' => 'Você entrou na sala "' . $conv['sala_nome'] . '"!',
+            'mensagem' => 'Você entrou no projeto "' . $conv['sala_nome'] . '"!',
         ], JSON_UNESCAPED_UNICODE);
         exit;
     } elseif ($acao === 'recusar') {

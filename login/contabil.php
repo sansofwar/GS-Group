@@ -27,6 +27,55 @@ $mesesPt = [
 ];
 $mesRotulo = $mesesPt[$dtMes->format('m')] . ' / ' . $dtMes->format('Y');
 
+// ===== Contabilidade Individualizada por Projeto =====
+$ehAdminOuTes = tem_cargo($usuario, 'admin') || tem_cargo($usuario, 'tesoureiro');
+if ($ehAdminOuTes) {
+    $sProjsCont = $pdo->query("SELECT id, nome, cor, status FROM salas ORDER BY CASE status WHEN 'ativo' THEN 1 WHEN 'pausado' THEN 2 WHEN 'concluido' THEN 3 ELSE 4 END, LOWER(nome), nome");
+    $projetosContabil = $sProjsCont->fetchAll();
+} else {
+    $sProjsCont = $pdo->prepare("SELECT id, nome, cor, status FROM salas
+                                 WHERE dono_id = ?
+                                    OR EXISTS (SELECT 1 FROM sala_membros sm WHERE sm.sala_id = salas.id AND sm.usuario_id = ? AND sm.status = 'aceito')
+                                 ORDER BY CASE status WHEN 'ativo' THEN 1 WHEN 'pausado' THEN 2 WHEN 'concluido' THEN 3 ELSE 4 END, LOWER(nome), nome");
+    $sProjsCont->execute([$uid, $uid]);
+    $projetosContabil = $sProjsCont->fetchAll();
+}
+$projetosContabilIds = [];
+foreach ($projetosContabil as $pcItem) {
+    $projetosContabilIds[(int) $pcItem['id']] = $pcItem;
+}
+
+if (isset($_GET['projeto'])) {
+    $projetoAtivoId = (int) $_GET['projeto'];
+} elseif (isset($_POST['projeto'])) {
+    $projetoAtivoId = (int) $_POST['projeto'];
+} elseif (isset($_POST['filtro_projeto'])) {
+    $projetoAtivoId = (int) $_POST['filtro_projeto'];
+} elseif (isset($_SESSION['contabil_projeto_id'])) {
+    $projetoAtivoId = (int) $_SESSION['contabil_projeto_id'];
+} else {
+    $projetoAtivoId = $projetosContabil ? (int) $projetosContabil[0]['id'] : 0;
+}
+
+if ($projetoAtivoId > 0 && !isset($projetosContabilIds[$projetoAtivoId])) {
+    $projetoAtivoId = $projetosContabil ? (int) $projetosContabil[0]['id'] : 0;
+}
+if ($projetoAtivoId < 0) $projetoAtivoId = 0;
+$_SESSION['contabil_projeto_id'] = $projetoAtivoId;
+
+$projetoAtual   = $projetoAtivoId > 0 ? $projetosContabilIds[$projetoAtivoId] : null;
+$projetoRotulo  = $projetoAtual ? $projetoAtual['nome'] : 'Geral (Sem projeto)';
+$projetoCor     = $projetoAtual ? cor_valida($projetoAtual['cor'] ?? '#4f46e5') : '#64748b';
+$projetoSalaVal = $projetoAtivoId > 0 ? $projetoAtivoId : null;
+
+function where_projeto_sql($projetoId, $alias = '') {
+    $p = $alias !== '' ? ($alias . '.') : '';
+    if ((int) $projetoId > 0) {
+        return ["{$p}sala_id = ?", [(int) $projetoId]];
+    }
+    return ["{$p}sala_id IS NULL", []];
+}
+
 $categoriasDespesa = ['Infraestrutura / Servidor', 'Software / Licenças', 'Aluguel / Contas', 'Equipe / Serviços', 'Marketing', 'Impostos / Taxas', 'Equipamentos', 'Outros'];
 $categoriasReceita = ['Mensalidades / Planos', 'Projetos / Freelance', 'Vendas', 'Aporte / Investimento', 'Reembolso', 'Outros'];
 
@@ -46,22 +95,27 @@ function parse_valor_brl($raw) {
     return round((float) $s, 2);
 }
 
-function voltar_contabil($msg, $mes, $filtro = '') {
+function voltar_contabil($msg, $mes, $filtro = '', $projetoId = null) {
+    global $projetoAtivoId;
+    $pid = $projetoId !== null ? (int) $projetoId : (int) $projetoAtivoId;
     if ($msg !== '') $_SESSION['contabil_flash'] = $msg;
-    $q = '?mes=' . urlencode($mes) . ($filtro !== '' ? '&filtro=' . urlencode($filtro) : '');
+    $q = '?projeto=' . $pid . '&mes=' . urlencode($mes) . ($filtro !== '' ? '&filtro=' . urlencode($filtro) : '');
     header('Location: contabil.php' . $q);
     exit;
 }
 
 // Garante que todos os gastos/receitas fixos ativos entrem automaticamente no mês selecionado
-function sincronizar_fixos_mes($pdo, $mesRef, $dtMesObj, $uidFallback) {
-    $fixosAtivos = $pdo->query('SELECT * FROM contabil_fixos WHERE ativo = 1 AND (parcelas_restantes IS NULL OR parcelas_restantes > 0) ORDER BY dia_vencimento ASC')->fetchAll();
+function sincronizar_fixos_mes($pdo, $mesRef, $dtMesObj, $uidFallback, $projetoId = 0) {
+    [$wProj, $pProj] = where_projeto_sql($projetoId);
+    $stFxAt = $pdo->prepare("SELECT * FROM contabil_fixos WHERE ativo = 1 AND (parcelas_restantes IS NULL OR parcelas_restantes > 0) AND {$wProj} ORDER BY dia_vencimento ASC");
+    $stFxAt->execute($pProj);
+    $fixosAtivos = $stFxAt->fetchAll();
     if (!$fixosAtivos) return 0;
 
     $ultimoDiaMes = (int) $dtMesObj->format('t');
     $ignorados = $_SESSION['fixos_ignorados'][$mesRef] ?? [];
     $sJa  = $pdo->prepare('SELECT 1 FROM contabil_lancamentos WHERE fixo_id = ? AND data_ref LIKE ? LIMIT 1');
-    $sIns = $pdo->prepare('INSERT INTO contabil_lancamentos (usuario_id, tipo, categoria, descricao, valor, data_ref, status, fixo_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    $sIns = $pdo->prepare('INSERT INTO contabil_lancamentos (usuario_id, tipo, categoria, descricao, valor, data_ref, status, fixo_id, sala_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     $gerados = 0;
 
     foreach ($fixosAtivos as $fx) {
@@ -72,7 +126,8 @@ function sincronizar_fixos_mes($pdo, $mesRef, $dtMesObj, $uidFallback) {
         $diaReal = min($ultimoDiaMes, max(1, (int) $fx['dia_vencimento']));
         $dataRef = sprintf('%s-%02d', $mesRef, $diaReal);
         $autorId = (int) ($fx['usuario_id'] ?: $uidFallback);
-        $sIns->execute([$autorId, $fx['tipo'], $fx['categoria'], $fx['descricao'], $fx['valor'], $dataRef, 'pendente', $fid]);
+        $salaIdFx = !empty($fx['sala_id']) ? (int) $fx['sala_id'] : null;
+        $sIns->execute([$autorId, $fx['tipo'], $fx['categoria'], $fx['descricao'], $fx['valor'], $dataRef, 'pendente', $fid, $salaIdFx]);
         $gerados++;
     }
     return $gerados;
@@ -81,16 +136,17 @@ function sincronizar_fixos_mes($pdo, $mesRef, $dtMesObj, $uidFallback) {
 // Exportações do mês selecionado (pdf, xls, csv, txt, json)
 $formatoExp = $_GET['exportar'] ?? '';
 if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
-    sincronizar_fixos_mes($pdo, $mesAtual, $dtMes, $uid);
+    sincronizar_fixos_mes($pdo, $mesAtual, $dtMes, $uid, $projetoAtivoId);
 
+    [$wExpL, $pExpL] = where_projeto_sql($projetoAtivoId, 'l');
     $sExp = $pdo->prepare("SELECT l.data_ref, l.tipo, l.categoria, l.descricao, l.valor, l.status, l.fixo_id,
                                   u.nome AS autor, f.parcelas_total AS fx_total, f.parcelas_restantes AS fx_restantes
                            FROM contabil_lancamentos l
                            JOIN usuarios u ON u.id = l.usuario_id
                            LEFT JOIN contabil_fixos f ON f.id = l.fixo_id
-                           WHERE l.data_ref LIKE ?
+                           WHERE l.data_ref LIKE ? AND {$wExpL}
                            ORDER BY l.data_ref ASC, l.id ASC");
-    $sExp->execute([$mesAtual . '-%']);
+    $sExp->execute(array_merge([$mesAtual . '-%'], $pExpL));
     $linhas = $sExp->fetchAll();
 
     $expProjMeses = min(120, max(1, (int) ($_GET['proj_meses'] ?? 12)));
@@ -122,7 +178,10 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
     arsort($expCatsRec);
     $expSaldo   = $expRec - $expDesp;
     $expMargem  = $expRec > 0 ? round(($expSaldo / $expRec) * 100, 1) : 0.0;
-    $expFixos   = $pdo->query('SELECT * FROM contabil_fixos WHERE ativo = 1 ORDER BY tipo ASC, dia_vencimento ASC')->fetchAll();
+    [$wExpF, $pExpF] = where_projeto_sql($projetoAtivoId);
+    $stExpFx = $pdo->prepare("SELECT * FROM contabil_fixos WHERE ativo = 1 AND {$wExpF} ORDER BY tipo ASC, dia_vencimento ASC");
+    $stExpFx->execute($pExpF);
+    $expFixos = $stExpFx->fetchAll();
     $expFixosDesp = 0.0;
     $expFixosRec  = 0.0;
     $expTotalDividasRest = 0.0;
@@ -167,11 +226,12 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
             'saldo'    => 0.0,
         ];
     }
+    [$wExpH, $pExpH] = where_projeto_sql($projetoAtivoId);
     $sExpH = $pdo->prepare("SELECT substr(data_ref, 1, 7) AS ym, tipo, SUM(valor) AS total
                             FROM contabil_lancamentos
-                            WHERE data_ref >= ? AND data_ref <= ?
+                            WHERE data_ref >= ? AND data_ref <= ? AND {$wExpH}
                             GROUP BY ym, tipo");
-    $sExpH->execute([$expIniHist->format('Y-m') . '-01', $dtMes->format('Y-m') . '-31']);
+    $sExpH->execute(array_merge([$expIniHist->format('Y-m') . '-01', $dtMes->format('Y-m') . '-31'], $pExpH));
     foreach ($sExpH->fetchAll() as $hr) {
         $ym = $hr['ym'];
         if (!isset($expHistMeses[$ym])) continue;
@@ -333,7 +393,7 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
     if ($formatoExp === 'txt') {
         header('Content-Type: text/plain; charset=utf-8');
         header('Content-Disposition: attachment; filename="resumo-contabil-' . $mesAtual . '.txt"');
-        echo "GS GROUP — RELATÓRIO CONTÁBIL COMPLETO ({$mesRotulo})\n";
+        echo "GS GROUP — RELATÓRIO CONTÁBIL · {$projetoRotulo} ({$mesRotulo})\n";
         echo str_repeat('=', 64) . "\n";
         echo "Gerado em: " . date('d/m/Y H:i') . " por {$usuario['nome']}\n\n";
 
@@ -414,7 +474,7 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
         header('Content-Disposition: attachment; filename="contabil-' . $mesAtual . '.xls"');
         echo "\xEF\xBB\xBF";
         echo '<html><head><meta charset="UTF-8"><style>body{font-family:Segoe UI,Arial,sans-serif;font-size:12px}h2{color:#1e1b4b;margin-bottom:4px}h3{color:#334155;margin:16px 0 6px}table{border-collapse:collapse;width:100%;margin-bottom:14px}th,td{border:1px solid #cbd5e1;padding:6px 9px;text-align:left}th{background:#4f46e5;color:#fff}.num{text-align:right;font-weight:bold}.pos{color:#059669}.neg{color:#dc2626}</style></head><body>';
-        echo '<h2>GS Group — Relatório Contábil Completo (' . e($mesRotulo) . ')</h2>';
+        echo '<h2>GS Group — Relatório Contábil · ' . e($projetoRotulo) . ' (' . e($mesRotulo) . ')</h2>';
         echo '<p>Gerado em ' . date('d/m/Y H:i') . ' por ' . e($usuario['nome']) . '</p>';
 
         echo '<h3>1. Resumo Financeiro</h3>';
@@ -569,7 +629,7 @@ if (in_array($formatoExp, ['csv', 'pdf', 'xls', 'txt', 'json'], true)) {
     <div class="folha">
         <div class="topo">
             <div>
-                <h1>✦ GS Group — Resumo Contábil</h1>
+                <h1>✦ GS Group — Resumo Contábil · <?= e($projetoRotulo) ?></h1>
                 <small>Período de referência: <strong><?= e($mesRotulo) ?></strong></small>
             </div>
             <div style="text-align:right">
@@ -715,6 +775,8 @@ if (!in_array($filtro, ['todos', 'receita', 'despesa', 'pendente'], true)) {
     $filtro = 'todos';
 }
 
+
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_ok()) {
         $erro = 'Sessão expirada. Tente novamente.';
@@ -731,6 +793,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $frequencia = ($_POST['frequencia'] ?? 'unico') === 'fixo' ? 'fixo' : 'unico';
             $parcRaw    = trim((string) ($_POST['parcelas_total'] ?? ''));
             $parcelas   = ($frequencia === 'fixo' && $parcRaw !== '' && (int) $parcRaw > 0) ? min(360, (int) $parcRaw) : null;
+            $salaVal    = $projetoSalaVal;
 
             if ($descricao === '') {
                 $erro = 'Informe uma descrição para o lançamento.';
@@ -750,13 +813,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         : null;
                     $ativoFx   = ($restantes !== null && $restantes === 0) ? 0 : 1;
 
-                    $stFx = $pdo->prepare('INSERT INTO contabil_fixos (usuario_id, tipo, categoria, descricao, valor, dia_vencimento, parcelas_total, parcelas_restantes, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id');
-                    $stFx->execute([$uid, $tipo, $catLimpa, mb_substr($descLimpa, 0, 140), $valor, $diaVenc, $parcelas, $restantes, $ativoFx]);
+                    $stFx = $pdo->prepare('INSERT INTO contabil_fixos (usuario_id, tipo, categoria, descricao, valor, dia_vencimento, parcelas_total, parcelas_restantes, ativo, sala_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id');
+                    $stFx->execute([$uid, $tipo, $catLimpa, mb_substr($descLimpa, 0, 140), $valor, $diaVenc, $parcelas, $restantes, $ativoFx, $salaVal]);
                     $fixoId = (int) $stFx->fetchColumn();
                 }
 
-                $pdo->prepare('INSERT INTO contabil_lancamentos (usuario_id, tipo, categoria, descricao, valor, data_ref, status, fixo_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-                    ->execute([$uid, $tipo, $catLimpa, $descLimpa, $valor, $dataRef, $status, $fixoId]);
+                $pdo->prepare('INSERT INTO contabil_lancamentos (usuario_id, tipo, categoria, descricao, valor, data_ref, status, fixo_id, sala_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$uid, $tipo, $catLimpa, $descLimpa, $valor, $dataRef, $status, $fixoId, $salaVal]);
 
                 $msgOk = $frequencia === 'fixo'
                     ? ('Lançamento fixo registrado' . ($parcelas !== null ? " ({$parcelas}x)" : ' (mensal automático)') . '!')
@@ -831,8 +894,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($valor <= 0) {
                 $erro = 'Informe um valor maior que zero.';
             } else {
-                $pdo->prepare('INSERT INTO contabil_fixos (usuario_id, tipo, categoria, descricao, valor, dia_vencimento, parcelas_total, parcelas_restantes, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)')
-                    ->execute([$uid, $tipo, mb_substr($categoria, 0, 60), mb_substr($descricao, 0, 140), $valor, $dia, $parcelas, $parcelas]);
+                $pdo->prepare('INSERT INTO contabil_fixos (usuario_id, tipo, categoria, descricao, valor, dia_vencimento, parcelas_total, parcelas_restantes, ativo, sala_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)')
+                    ->execute([$uid, $tipo, mb_substr($categoria, 0, 60), mb_substr($descricao, 0, 140), $valor, $dia, $parcelas, $parcelas, $projetoSalaVal]);
                 $txtParc = $parcelas !== null ? " ({$parcelas} parcelas)" : ' (contínuo)';
                 voltar_contabil("Item fixo{$txtParc} cadastrado e incluído automaticamente em {$mesRotulo}!", $mesAtual, $filtro);
             }
@@ -856,17 +919,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // Lança automaticamente todos os gastos/receitas fixos ativos no mês visualizado (sem duplicar)
-sincronizar_fixos_mes($pdo, $mesAtual, $dtMes, $uid);
+sincronizar_fixos_mes($pdo, $mesAtual, $dtMes, $uid, $projetoAtivoId);
 
 // Consultas do mês selecionado
+[$wMainL, $pMainL] = where_projeto_sql($projetoAtivoId, 'l');
 $sLanc = $pdo->prepare("SELECT l.*, u.nome AS autor_nome,
-                               f.parcelas_total AS fx_total, f.parcelas_restantes AS fx_restantes
+                               f.parcelas_total AS fx_total, f.parcelas_restantes AS fx_restantes,
+                               s.nome AS projeto_nome, s.cor AS projeto_cor
                         FROM contabil_lancamentos l
                         JOIN usuarios u ON u.id = l.usuario_id
                         LEFT JOIN contabil_fixos f ON f.id = l.fixo_id
-                        WHERE l.data_ref LIKE ?
+                        LEFT JOIN salas s ON s.id = l.sala_id
+                        WHERE l.data_ref LIKE ? AND {$wMainL}
                         ORDER BY l.data_ref DESC, l.id DESC");
-$sLanc->execute([$mesAtual . '-%']);
+$sLanc->execute(array_merge([$mesAtual . '-%'], $pMainL));
 $lancamentosMes = $sLanc->fetchAll();
 
 $totalReceitas = 0.0;
@@ -892,10 +958,14 @@ $saldoMes = $totalReceitas - $totalDespesas;
 $margemPct = $totalReceitas > 0 ? round(($saldoMes / $totalReceitas) * 100, 1) : 0.0;
 
 // Gastos e receitas fixas
-$listaFixos = $pdo->query('SELECT f.*, u.nome AS autor_nome
+[$wMainF, $pMainF] = where_projeto_sql($projetoAtivoId, 'f');
+$sFixosMain = $pdo->prepare("SELECT f.*, u.nome AS autor_nome
                            FROM contabil_fixos f
                            JOIN usuarios u ON u.id = f.usuario_id
-                           ORDER BY f.ativo DESC, f.tipo ASC, f.dia_vencimento ASC')->fetchAll();
+                           WHERE {$wMainF}
+                           ORDER BY f.ativo DESC, f.tipo ASC, f.dia_vencimento ASC");
+$sFixosMain->execute($pMainF);
+$listaFixos = $sFixosMain->fetchAll();
 
 $fixosDespesaMensal = 0.0;
 $fixosReceitaMensal = 0.0;
@@ -923,11 +993,12 @@ for ($i = 0; $i < 6; $i++) {
 }
 $primeiroMesStr = $inicioSerie->format('Y-m') . '-01';
 $ultimoMesStr   = $dtMes->format('Y-m') . '-31';
+[$wMainH, $pMainH] = where_projeto_sql($projetoAtivoId);
 $sHist = $pdo->prepare("SELECT substr(data_ref, 1, 7) AS ym, tipo, SUM(valor) AS total
                         FROM contabil_lancamentos
-                        WHERE data_ref >= ? AND data_ref <= ?
+                        WHERE data_ref >= ? AND data_ref <= ? AND {$wMainH}
                         GROUP BY ym, tipo");
-$sHist->execute([$primeiroMesStr, $ultimoMesStr]);
+$sHist->execute(array_merge([$primeiroMesStr, $ultimoMesStr], $pMainH));
 foreach ($sHist->fetchAll() as $hr) {
     $ym = $hr['ym'];
     if (!isset($mesesSerie[$ym])) continue;
@@ -992,11 +1063,12 @@ $receitaBaseProj = round($totalReceitas > 0 ? $totalReceitas : $fixosReceitaMens
 $gastoVarProj    = round($despesaAvulsaMes, 2);
 
 // Saldo real acumulado em caixa até o fim do mês selecionado
+[$wMainC, $pMainC] = where_projeto_sql($projetoAtivoId);
 $sCaixa = $pdo->prepare("SELECT
     COALESCE(SUM(CASE WHEN tipo = 'receita' THEN valor ELSE -valor END), 0) AS saldo_caixa
     FROM contabil_lancamentos
-    WHERE data_ref <= ?");
-$sCaixa->execute([$mesAtual . '-31']);
+    WHERE data_ref <= ? AND {$wMainC}");
+$sCaixa->execute(array_merge([$mesAtual . '-31'], $pMainC));
 $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
 ?>
 <!DOCTYPE html>
@@ -1024,29 +1096,77 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
             'gastoVarBase' => $gastoVarProj,
             'saldoCaixa'   => $saldoCaixaReal,
         ], JSON_UNESCAPED_UNICODE) ?></script>
+        <!-- Seletor de Projeto no Topo (Contabilidade Individualizada por Projeto) -->
+        <section class="card contabil-proj-switcher" style="border-top: 4px solid <?= e($projetoCor) ?>">
+            <div class="contabil-proj-switcher-head">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                    <span class="lateral-titulo" style="letter-spacing:.08em">📁 Alternar Contabilidade do Projeto</span>
+                    <span class="pill" style="font-size:.76rem">Isolada por projeto</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                    <form method="get" style="display:inline-flex; margin:0" class="contabil-proj-form">
+                        <input type="hidden" name="mes" value="<?= e($mesAtual) ?>">
+                        <input type="hidden" name="filtro" value="<?= e($filtro) ?>">
+                        <select name="projeto" aria-label="Selecionar projeto da contabilidade" style="padding:6px 11px; font-size:.84rem; font-weight:600">
+                            <?php foreach ($projetosContabil as $pcSel): ?>
+                                <option value="<?= (int) $pcSel['id'] ?>" <?= $projetoAtivoId === (int) $pcSel['id'] ? 'selected' : '' ?>>
+                                    📁 <?= e($pcSel['nome']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                            <option value="0" <?= $projetoAtivoId === 0 ? 'selected' : '' ?>>🏢 Geral (Sem projeto)</option>
+                        </select>
+                    </form>
+                    <?php if ($projetoAtual): ?>
+                        <a class="botao secundario" href="projetos.php?projeto=<?= (int) $projetoAtual['id'] ?>" style="padding:6px 12px; font-size:.8rem">↗ Abrir projeto</a>
+                    <?php else: ?>
+                        <a class="botao secundario" href="projetos.php?nova=1" style="padding:6px 12px; font-size:.8rem">➕ Novo projeto</a>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="contabil-proj-tabs" role="tablist" aria-label="Projetos">
+                <?php foreach ($projetosContabil as $pcTab):
+                    $ativoTab = ($projetoAtivoId === (int) $pcTab['id']);
+                    $corTab = cor_valida($pcTab['cor'] ?? '#4f46e5');
+                ?>
+                    <a href="contabil.php?projeto=<?= (int) $pcTab['id'] ?>&amp;mes=<?= e($mesAtual) ?>&amp;filtro=<?= e($filtro) ?>"
+                       class="contabil-proj-tab<?= $ativoTab ? ' ativo' : '' ?>"
+                       style="<?= $ativoTab ? ('border-color:' . e($corTab) . '; box-shadow: 0 0 0 2px color-mix(in srgb, ' . e($corTab) . ' 22%, transparent)') : '' ?>">
+                        <span class="sala-dot" style="background:<?= e($corTab) ?>"></span>
+                        <span><?= e($pcTab['nome']) ?></span>
+                    </a>
+                <?php endforeach; ?>
+                <a href="contabil.php?projeto=0&amp;mes=<?= e($mesAtual) ?>&amp;filtro=<?= e($filtro) ?>"
+                   class="contabil-proj-tab<?= $projetoAtivoId === 0 ? ' ativo' : '' ?>">
+                    <span class="sala-dot" style="background:#64748b"></span>
+                    <span>Geral (Sem projeto)</span>
+                </a>
+            </div>
+        </section>
+
         <!-- Cabeçalho e controle de período -->
         <section class="card contabil-topo">
             <div>
                 <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
-                    <h1>💰 Gestão Contábil & Tesouraria</h1>
+                    <h1>💰 Contábil · <?= e($projetoRotulo) ?></h1>
                     <?= selos_cargos($usuario) ?>
                 </div>
-                <p class="suave">Fluxo de caixa, gráficos, gastos fixos recorrentes e cálculos financeiros de <strong><?= e($mesRotulo) ?></strong>.</p>
+                <p class="suave">Fluxo de caixa, gráficos, gastos fixos e projeções exclusivos de <strong><?= e($projetoRotulo) ?></strong> em <strong><?= e($mesRotulo) ?></strong>.</p>
             </div>
             <div class="contabil-mes-nav">
-                <a class="botao secundario" href="contabil.php?mes=<?= e($mesAnt) ?>" title="Mês anterior">◀</a>
+                <a class="botao secundario" href="contabil.php?projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAnt) ?>" title="Mês anterior">◀</a>
                 <form method="get" style="display:inline-flex; margin:0" class="contabil-mes-form">
+                    <input type="hidden" name="projeto" value="<?= $projetoAtivoId ?>">
                     <input type="month" name="mes" value="<?= e($mesAtual) ?>" aria-label="Selecionar mês">
                 </form>
-                <a class="botao secundario" href="contabil.php?mes=<?= e($mesProx) ?>" title="Próximo mês">▶</a>
+                <a class="botao secundario" href="contabil.php?projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesProx) ?>" title="Próximo mês">▶</a>
                 <details class="export-menu">
-                    <summary class="botao secundario" title="Exportar resumo e lançamentos do mês">⬇️ Exportar ▾</summary>
+                    <summary class="botao secundario" title="Exportar resumo e lançamentos deste projeto">⬇️ Exportar ▾</summary>
                     <div class="export-lista">
-                        <a href="contabil.php?exportar=pdf&amp;mes=<?= e($mesAtual) ?>" target="_blank" rel="noopener">📕 Resumo em PDF</a>
-                        <a href="contabil.php?exportar=xls&amp;mes=<?= e($mesAtual) ?>">📗 Planilha Excel (.xls)</a>
-                        <a href="contabil.php?exportar=csv&amp;mes=<?= e($mesAtual) ?>">📊 Planilha CSV (.csv)</a>
-                        <a href="contabil.php?exportar=txt&amp;mes=<?= e($mesAtual) ?>">📄 Resumo em Texto (.txt)</a>
-                        <a href="contabil.php?exportar=json&amp;mes=<?= e($mesAtual) ?>">🧾 Dados em JSON (.json)</a>
+                        <a href="contabil.php?exportar=pdf&amp;projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAtual) ?>" target="_blank" rel="noopener">📕 Resumo em PDF</a>
+                        <a href="contabil.php?exportar=xls&amp;projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAtual) ?>">📗 Planilha Excel (.xls)</a>
+                        <a href="contabil.php?exportar=csv&amp;projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAtual) ?>">📊 Planilha CSV (.csv)</a>
+                        <a href="contabil.php?exportar=txt&amp;projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAtual) ?>">📄 Resumo em Texto (.txt)</a>
+                        <a href="contabil.php?exportar=json&amp;projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAtual) ?>">🧾 Dados em JSON (.json)</a>
                     </div>
                 </details>
             </div>
@@ -1130,6 +1250,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                 <h2>➕ Novo lançamento</h2>
                 <?= csrf_campo() ?>
                 <input type="hidden" name="acao" value="criar_lancamento">
+                <input type="hidden" name="projeto" value="<?= $projetoAtivoId ?>">
                 <input type="hidden" name="mes" value="<?= e($mesAtual) ?>">
                 <input type="hidden" name="filtro" value="<?= e($filtro) ?>">
 
@@ -1168,6 +1289,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                     <label id="lanc-parcelas-wrap" hidden>Parcelas (opcional)
                         <input type="number" name="parcelas_total" id="lanc-parcelas" min="1" max="360" placeholder="Contínuo (vazio)">
                     </label>
+
                 </div>
 
                 <label>Descrição
@@ -1194,6 +1316,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                     <form method="post" class="fixo-form-simples">
                         <?= csrf_campo() ?>
                         <input type="hidden" name="acao" value="criar_fixo">
+                        <input type="hidden" name="projeto" value="<?= $projetoAtivoId ?>">
                         <input type="hidden" name="mes" value="<?= e($mesAtual) ?>">
 
                         <div class="contabil-form-grid">
@@ -1262,6 +1385,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                                     <form method="post" style="margin:0; display:inline-flex">
                                         <?= csrf_campo() ?>
                                         <input type="hidden" name="acao" value="alternar_fixo">
+                                        <input type="hidden" name="projeto" value="<?= $projetoAtivoId ?>">
                                         <input type="hidden" name="mes" value="<?= e($mesAtual) ?>">
                                         <input type="hidden" name="id" value="<?= (int) $fx['id'] ?>">
                                         <button type="submit" class="mini" title="<?= (int) $fx['ativo'] ? 'Pausar' : 'Reativar' ?>"><?= (int) $fx['ativo'] ? '⏸️' : '▶️' ?></button>
@@ -1269,6 +1393,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                                     <form method="post" style="margin:0; display:inline-flex" data-confirm="Remover este item fixo?">
                                         <?= csrf_campo() ?>
                                         <input type="hidden" name="acao" value="excluir_fixo">
+                                        <input type="hidden" name="projeto" value="<?= $projetoAtivoId ?>">
                                         <input type="hidden" name="mes" value="<?= e($mesAtual) ?>">
                                         <input type="hidden" name="id" value="<?= (int) $fx['id'] ?>">
                                         <button type="submit" class="mini" title="Excluir">🗑️</button>
@@ -1294,10 +1419,10 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
             <div class="admin-topo">
                 <h2>📋 Lançamentos de <?= e($mesRotulo) ?> (<?= count($lancFiltrados) ?>)</h2>
                 <div class="auth-tabs">
-                    <a href="contabil.php?mes=<?= e($mesAtual) ?>&amp;filtro=todos" class="<?= $filtro === 'todos' ? 'ativo' : '' ?>">Todos</a>
-                    <a href="contabil.php?mes=<?= e($mesAtual) ?>&amp;filtro=receita" class="<?= $filtro === 'receita' ? 'ativo' : '' ?>">📈 Receitas</a>
-                    <a href="contabil.php?mes=<?= e($mesAtual) ?>&amp;filtro=despesa" class="<?= $filtro === 'despesa' ? 'ativo' : '' ?>">📉 Despesas</a>
-                    <a href="contabil.php?mes=<?= e($mesAtual) ?>&amp;filtro=pendente" class="<?= $filtro === 'pendente' ? 'ativo' : '' ?>">⏳ Pendentes</a>
+                    <a href="contabil.php?projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAtual) ?>&amp;filtro=todos" class="<?= $filtro === 'todos' ? 'ativo' : '' ?>">Todos</a>
+                    <a href="contabil.php?projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAtual) ?>&amp;filtro=receita" class="<?= $filtro === 'receita' ? 'ativo' : '' ?>">📈 Receitas</a>
+                    <a href="contabil.php?projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAtual) ?>&amp;filtro=despesa" class="<?= $filtro === 'despesa' ? 'ativo' : '' ?>">📉 Despesas</a>
+                    <a href="contabil.php?projeto=<?= $projetoAtivoId ?>&amp;mes=<?= e($mesAtual) ?>&amp;filtro=pendente" class="<?= $filtro === 'pendente' ? 'ativo' : '' ?>">⏳ Pendentes</a>
                 </div>
             </div>
 
@@ -1335,6 +1460,11 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                                         <?php else: ?>
                                             <span class="pill" style="margin-left:6px; font-size:.7rem; opacity:.85">1️⃣ Única</span>
                                         <?php endif; ?>
+                                        <?php if (!empty($l['sala_id']) && !empty($l['projeto_nome'])): ?>
+                                            <a href="projetos.php?projeto=<?= (int) $l['sala_id'] ?>" class="pill" style="margin-left:6px; font-size:.7rem; text-decoration:none; border-color:<?= e(cor_valida($l['projeto_cor'] ?? '')) ?>">
+                                                <span class="sala-dot" style="display:inline-block; width:7px; height:7px; margin-right:4px; background:<?= e(cor_valida($l['projeto_cor'] ?? '')) ?>"></span><?= e($l['projeto_nome']) ?>
+                                            </a>
+                                        <?php endif; ?>
                                         <div class="suave" style="font-size:.75rem">por <?= e($l['autor_nome']) ?></div>
                                     </td>
                                     <td><span class="pill"><?= e($l['categoria']) ?></span></td>
@@ -1342,6 +1472,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                                         <form method="post" style="margin:0; display:inline-flex">
                                             <?= csrf_campo() ?>
                                             <input type="hidden" name="acao" value="alternar_status">
+                                            <input type="hidden" name="projeto" value="<?= $projetoAtivoId ?>">
                                             <input type="hidden" name="mes" value="<?= e($mesAtual) ?>">
                                             <input type="hidden" name="filtro" value="<?= e($filtro) ?>">
                                             <input type="hidden" name="id" value="<?= (int) $l['id'] ?>">
@@ -1357,6 +1488,7 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
                                         <form method="post" style="margin:0; display:inline-flex" data-confirm="Excluir este lançamento?">
                                             <?= csrf_campo() ?>
                                             <input type="hidden" name="acao" value="excluir_lancamento">
+                                            <input type="hidden" name="projeto" value="<?= $projetoAtivoId ?>">
                                             <input type="hidden" name="mes" value="<?= e($mesAtual) ?>">
                                             <input type="hidden" name="filtro" value="<?= e($filtro) ?>">
                                             <input type="hidden" name="id" value="<?= (int) $l['id'] ?>">
@@ -2010,8 +2142,18 @@ $saldoCaixaReal = round((float) $sCaixa->fetchColumn(), 2);
 
             mainEl.addEventListener('change', function (e) {
                 if (e.target && e.target.matches('.contabil-mes-form input[type="month"]')) {
-                    var val = e.target.value;
-                    if (val) atualizarSuave('contabil.php?mes=' + encodeURIComponent(val));
+                    var formM = e.target.closest('form');
+                    if (formM && e.target.value) {
+                        var qsM = new URLSearchParams(new FormData(formM)).toString();
+                        atualizarSuave('contabil.php' + (qsM ? '?' + qsM : ''));
+                    }
+                }
+                if (e.target && e.target.matches('.contabil-proj-form select[name="projeto"]')) {
+                    var formP = e.target.closest('form');
+                    if (formP) {
+                        var qsP = new URLSearchParams(new FormData(formP)).toString();
+                        atualizarSuave('contabil.php' + (qsP ? '?' + qsP : ''));
+                    }
                 }
             });
 

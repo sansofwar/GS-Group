@@ -193,7 +193,7 @@
                 var html = '';
 
                 if (d.convites && d.convites.length) {
-                    html += '<div class="notif-secao"><p class="notif-secao-tit">✉️ Convites de salas (' + d.convites.length + ')</p>';
+                    html += '<div class="notif-secao"><p class="notif-secao-tit">✉️ Convites de projetos (' + d.convites.length + ')</p>';
                     d.convites.forEach(function (c) {
                         html += '<div class="conv-card" data-tipo="sala" data-id="' + c.sala_id + '">'
                             + '<div class="conv-topo">'
@@ -248,9 +248,9 @@
                 }
 
                 if (d.mensagens_salas && d.mensagens_salas.length) {
-                    html += '<div class="notif-secao"><p class="notif-secao-tit">💬 Mensagens não lidas nas salas (' + d.mensagens_salas.length + ')</p>';
+                    html += '<div class="notif-secao"><p class="notif-secao-tit">💬 Mensagens não lidas nos projetos (' + d.mensagens_salas.length + ')</p>';
                     d.mensagens_salas.forEach(function (ms) {
-                        html += '<a class="notif-lemb" href="salas.php?sala=' + ms.sala_id + '&amp;aba=chat">'
+                        html += '<a class="notif-lemb" href="projetos.php?projeto=' + ms.sala_id + '&amp;aba=chat">'
                             + '<span><span class="sala-dot" style="display:inline-block;margin-right:6px;background:' + esc(ms.sala_cor) + '"></span>' + esc(ms.sala_nome) + '</span>'
                             + '<small>' + ms.qtd + (ms.qtd === 1 ? ' nova' : ' novas') + '</small>'
                             + '</a>';
@@ -303,7 +303,7 @@
                         } else if (res.tipo === 'amizade') {
                             linkHtml = '<a class="botao" href="amigos.php" style="padding:7px 12px;font-size:.84rem;margin-top:6px">Ver amigos →</a>';
                         } else {
-                            linkHtml = '<a class="botao" href="salas.php?sala=' + res.sala_id + '" style="padding:7px 12px;font-size:.84rem;margin-top:6px">Abrir sala →</a>';
+                            linkHtml = '<a class="botao" href="projetos.php?projeto=' + res.sala_id + '" style="padding:7px 12px;font-size:.84rem;margin-top:6px">Abrir projeto →</a>';
                         }
                         cardEl.innerHTML = '<p style="font-size:.88rem;color:var(--ok-txt);font-weight:600">✔ ' + esc(res.mensagem) + '</p>' + linkHtml;
                         // Atualiza contador sem apagar a mensagem de sucesso imediatamente
@@ -361,8 +361,8 @@
 
                 if (dados.salas && dados.salas.length) {
                     var paramsAtuais = new URLSearchParams(location.search);
-                    var naSalaChat = location.pathname.indexOf('salas.php') !== -1 && paramsAtuais.get('aba') === 'chat';
-                    var salaAbertaId = naSalaChat ? parseInt(paramsAtuais.get('sala') || '0', 10) : 0;
+                    var naSalaChat = (location.pathname.indexOf('projetos.php') !== -1 || location.pathname.indexOf('salas.php') !== -1) && paramsAtuais.get('aba') === 'chat';
+                    var salaAbertaId = naSalaChat ? parseInt(paramsAtuais.get('projeto') || paramsAtuais.get('sala') || '0', 10) : 0;
 
                     dados.salas.forEach(function (m) {
                         salasMarc.push(m.sala_id + ':' + m.id);
@@ -374,7 +374,7 @@
                         var corpo = m.tipo === 'evento'
                             ? (m.autor_nome + ' ' + m.mensagem)
                             : (m.autor_nome + ': ' + m.mensagem);
-                        var url = 'salas.php?sala=' + m.sala_id + (m.tipo === 'chat' ? '&aba=chat' : '');
+                        var url = 'projetos.php?projeto=' + m.sala_id + (m.tipo === 'chat' ? '&aba=chat' : '');
                         mostrarNotificacao(tituloSala, corpo, url, 'sala-' + m.id);
                     });
                 }
@@ -384,8 +384,8 @@
                         convMarc.push(c.sala_id);
                         mostrarNotificacao(
                             '✉️ Convite · ' + c.sala_nome,
-                            c.remetente + ' convidou você para esta sala. Abra o sino 🔔 para aceitar ou recusar.',
-                            'salas.php',
+                            c.remetente + ' convidou você para este projeto. Abra o sino 🔔 para aceitar ou recusar.',
+                            'projetos.php',
                             'convite-' + c.sala_id
                         );
                     });

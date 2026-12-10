@@ -1,18 +1,122 @@
 [
   {
+    "versao": "1.8.1",
+    "data": "09/12/2026",
+    "titulo": "Contabilidade 100% Individual por Projeto e Seletor no Topo",
+    "tag": "Atual",
+    "itens": [
+      {
+        "tipo": "correcao",
+        "texto": "Contabilidade agora é totalmente isolada por projeto: KPIs, gráficos (Fluxo de Caixa 6 meses e Despesas por Categoria), gastos/receitas fixas, lançamentos, projeções, saldo em caixa e exportações (PDF, Excel, CSV, TXT e JSON) mostram apenas os dados do projeto selecionado (schema v12 com sala_id em contabil_fixos)."
+      },
+      {
+        "tipo": "melhoria",
+        "texto": "Alternador de projetos movido para o início (topo) da página Contábil, com abas clicáveis coloridas por projeto, seletor rápido e opção separada 'Geral (Sem projeto)'."
+      }
+    ]
+  },
+  {
+    "versao": "1.8.0",
+    "data": "08/12/2026",
+    "titulo": "Painel Administrativo e Monitoramento de Servidor por Projeto",
+    "tag": "Anterior",
+    "itens": [
+      {
+        "tipo": "novidade",
+        "texto": "Nova aba 🖥️ Servidor dentro de cada projeto para vincular servidores externos (Minecraft SLP+RCON, Source/Steam A2S_INFO, FiveM/GTA RP, API HTTP/JSON e Ping TCP) e acompanhar em tempo real status online/offline, jogadores ativos, capacidade máxima, ocupação, ping, mapa e versão."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Controle Administrativo integrado por projeto: envie comandos diretos via RCON ou ações via API/Webhook (anunciar, salvar/backup, listar online, reiniciar/reload) com log de auditoria completo."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Gestão de Variáveis & Configurações por projeto (chave/valor) com botão de sincronização remota para o servidor linkado (schema PostgreSQL v11)."
+      }
+    ]
+  },
+  {
+    "versao": "1.7.1",
+    "data": "08/12/2026",
+    "titulo": "Terminais Indexados nos Projetos, Servidor de Testes e Vínculo Contábil",
+    "tag": "Anterior",
+    "itens": [
+      {
+        "tipo": "novidade",
+        "texto": "Nova aba 💻 Terminais dentro de cada projeto com múltiplos terminais indexados (criar, renomear, alternar, limpar e fechar), histórico compartilhado e diretório de workspace isolado por projeto (workspaces/projeto_ID)."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Servidor de Testes embutido por projeto: inicie/pare um servidor PHP de preview em porta dedicada (9100–9199) direto pela interface e crie um index.php de teste em um clique."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Módulo Contábil atualizado com seletor de projeto nos lançamentos, selo colorido do projeto na tabela e filtro de lançamentos por projeto."
+      }
+    ]
+  },
+  {
+    "versao": "1.7.0",
+    "data": "08/12/2026",
+    "titulo": "Aba de Projetos e Gerenciamento Individualizado por Projeto",
+    "tag": "Anterior",
+    "itens": [
+      {
+        "tipo": "novidade",
+        "texto": "Substituição da sala de workspace pela nova Aba de Projetos (projetos.php) com Hub de Projetos em cards e filtros por status (Ativo, Pausado, Concluído e Arquivado)."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Nova sub-aba 📊 Gerenciamento dentro de cada projeto com KPIs isolados, saúde do projeto, Marcos & Entregas, carga de trabalho por responsável e configurações individuais (status, prioridade, prazo e orçamento)."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Schema PostgreSQL atualizado para v9 preservando todos os dados existentes, adicionando colunas de gestão em salas, tabelas projeto_marcos e projeto_configuracoes e vínculo opcional sala_id em contabil_lancamentos."
+      },
+      {
+        "tipo": "melhoria",
+        "texto": "Menu principal, Home, central de notificações e bandeja do App Desktop (Electron Online e Offline) atualizados para 📁 Projetos, mantendo redirecionamento automático em salas.php."
+      }
+    ]
+  },
+  {
     "versao": "1.6.0",
     "data": "06/12/2026",
     "titulo": "Chat de Amigos Estilo Facebook, Backup Mensal Automático e Contábil Aprimorado",
-    "tag": "Atual",
+    "tag": "Anterior",
     "itens": [
-      { "tipo": "novidade", "texto": "Barra superior da janela do App Desktop personalizada no tema do GS Group com botões estilo macOS (Fechar, Minimizar e Maximizar)." },
-      { "tipo": "novidade", "texto": "Barra retrátil de Amigos e Chat privado integrado estilo Facebook no canto inferior do aplicativo (com múltiplas janelas simultâneas, busca e acesso direto à página Todos os Amigos)." },
-      { "tipo": "novidade", "texto": "Backup automático na virada do mês salvo na pasta de usuário (GS Group Backups) em JSON e TXT (mais cópia do banco SQLite na versão Offline)." },
-      { "tipo": "novidade", "texto": "Vínculo de anotações às atividades do quadro nas salas, com abertura direta e acesso automático para membros da sala." },
-      { "tipo": "novidade", "texto": "Home com atalhos rápidos e grade de resumos de todas as categorias, além de Notas e Lembretes unificados na barra superior." },
-      { "tipo": "melhoria", "texto": "Módulo Contábil com abas retráteis, opção Fixa/Única nos lançamentos (com selos na tabela), projeção baseada no líquido mensal com quantidade livre de meses e exportação completa detalhada (PDF, Excel, CSV, TXT e JSON)." },
-      { "tipo": "correcao", "texto": "Auto-updater do Desktop corrigido para encerrar processos residuais e copiar arquivos com robocopy, garantindo atualização real da versão no topo." },
-      { "tipo": "correcao", "texto": "Badges de notificações, chat das salas e barra de amigos agora ficam ocultos quando estiverem em 0." }
+      {
+        "tipo": "novidade",
+        "texto": "Barra superior da janela do App Desktop personalizada no tema do GS Group com botões estilo macOS (Fechar, Minimizar e Maximizar)."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Barra retrátil de Amigos e Chat privado integrado estilo Facebook no canto inferior do aplicativo (com múltiplas janelas simultâneas, busca e acesso direto à página Todos os Amigos)."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Backup automático na virada do mês salvo na pasta de usuário (GS Group Backups) em JSON e TXT (mais cópia do banco SQLite na versão Offline)."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Vínculo de anotações às atividades do quadro nas salas, com abertura direta e acesso automático para membros da sala."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Home com atalhos rápidos e grade de resumos de todas as categorias, além de Notas e Lembretes unificados na barra superior."
+      },
+      {
+        "tipo": "melhoria",
+        "texto": "Módulo Contábil com abas retráteis, opção Fixa/Única nos lançamentos (com selos na tabela), projeção baseada no líquido mensal com quantidade livre de meses e exportação completa detalhada (PDF, Excel, CSV, TXT e JSON)."
+      },
+      {
+        "tipo": "correcao",
+        "texto": "Auto-updater do Desktop corrigido para encerrar processos residuais e copiar arquivos com robocopy, garantindo atualização real da versão no topo."
+      },
+      {
+        "tipo": "correcao",
+        "texto": "Badges de notificações, chat das salas e barra de amigos agora ficam ocultos quando estiverem em 0."
+      }
     ]
   },
   {
@@ -21,15 +125,42 @@
     "titulo": "Contabilidade, Múltiplos Cargos, Menções no Chat e Instalador Moderno",
     "tag": "Anterior",
     "itens": [
-      { "tipo": "novidade", "texto": "Novo cargo Tesoureiro e aba exclusiva 💰 Contábil (visível apenas para Tesoureiro e Admin) com fluxo de caixa, gráficos nativos, gastos fixos automáticos, duração/parcelas de dívidas com contador regressivo, calculadora rápida e exportações (PDF, Excel .xls, CSV, TXT e JSON)." },
-      { "tipo": "novidade", "texto": "Suporte a múltiplos cargos por perfil com permissões acumulativas, limites combinados e edição por chips no painel Admin." },
-      { "tipo": "novidade", "texto": "Sistema de menções (@usuário e @todos) no chat das salas com autocomplete, destaque visual e notificação dedicada." },
-      { "tipo": "novidade", "texto": "Página de histórico de atualizações (Changelog) integrada ao sistema e à área de download." },
-      { "tipo": "melhoria", "texto": "Instaladores Windows (.exe) modernos (Convencional e Offline) com ícone próprio multi-resolução e interface Dark Mode com progresso real." },
-      { "tipo": "melhoria", "texto": "Barra superior compacta com menu ⋯ Mais, transições suaves sem voltar ao topo no Contábil e exportações em PDF/HTML seguindo o tema escolhido pelo usuário." },
-      { "tipo": "melhoria", "texto": "Otimização geral: inicialização única do schema PostgreSQL, 15 índices de performance, consolidação de queries em nav/painel, remoção de 649 linhas duplicadas de CSS e polling inteligente." },
-      { "tipo": "correcao", "texto": "Atualizador automático do Desktop corrigido: barra visível com porcentagem (0% → 100%), aviso de erro na tela, botão fechar (✕) opcional e reinício manual após concluir sem erros." },
-      { "tipo": "correcao", "texto": "Notificações gerais corrigidas (ponte nativa Windows, toasts no app, mensagens não lidas no sino 🔔), restauração de perfil.php e api_feed.php, alinhamento de Salas e animação das pastas em Anotações." }
+      {
+        "tipo": "novidade",
+        "texto": "Novo cargo Tesoureiro e aba exclusiva 💰 Contábil (visível apenas para Tesoureiro e Admin) com fluxo de caixa, gráficos nativos, gastos fixos automáticos, duração/parcelas de dívidas com contador regressivo, calculadora rápida e exportações (PDF, Excel .xls, CSV, TXT e JSON)."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Suporte a múltiplos cargos por perfil com permissões acumulativas, limites combinados e edição por chips no painel Admin."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Sistema de menções (@usuário e @todos) no chat das salas com autocomplete, destaque visual e notificação dedicada."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Página de histórico de atualizações (Changelog) integrada ao sistema e à área de download."
+      },
+      {
+        "tipo": "melhoria",
+        "texto": "Instaladores Windows (.exe) modernos (Convencional e Offline) com ícone próprio multi-resolução e interface Dark Mode com progresso real."
+      },
+      {
+        "tipo": "melhoria",
+        "texto": "Barra superior compacta com menu ⋯ Mais, transições suaves sem voltar ao topo no Contábil e exportações em PDF/HTML seguindo o tema escolhido pelo usuário."
+      },
+      {
+        "tipo": "melhoria",
+        "texto": "Otimização geral: inicialização única do schema PostgreSQL, 15 índices de performance, consolidação de queries em nav/painel, remoção de 649 linhas duplicadas de CSS e polling inteligente."
+      },
+      {
+        "tipo": "correcao",
+        "texto": "Atualizador automático do Desktop corrigido: barra visível com porcentagem (0% → 100%), aviso de erro na tela, botão fechar (✕) opcional e reinício manual após concluir sem erros."
+      },
+      {
+        "tipo": "correcao",
+        "texto": "Notificações gerais corrigidas (ponte nativa Windows, toasts no app, mensagens não lidas no sino 🔔), restauração de perfil.php e api_feed.php, alinhamento de Salas e animação das pastas em Anotações."
+      }
     ]
   },
   {
@@ -38,10 +169,22 @@
     "titulo": "PostgreSQL, Docker, Visualizações e Instalador Windows (.exe)",
     "tag": "Desktop",
     "itens": [
-      { "tipo": "novidade", "texto": "Migração do banco de dados para PostgreSQL com script de migração SQLite → PostgreSQL e seeder CLI de usuários." },
-      { "tipo": "novidade", "texto": "Ambiente Docker Compose com PHP 8.3 + Apache e PostgreSQL 16 prontos para subir." },
-      { "tipo": "novidade", "texto": "Recibos de leitura e visualizações (\"Quem viu\") em anotações, salas e mensagens do chat." },
-      { "tipo": "novidade", "texto": "Geração de instalador único Windows (GS-Group-Setup-x64.exe)." }
+      {
+        "tipo": "novidade",
+        "texto": "Migração do banco de dados para PostgreSQL com script de migração SQLite → PostgreSQL e seeder CLI de usuários."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Ambiente Docker Compose com PHP 8.3 + Apache e PostgreSQL 16 prontos para subir."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Recibos de leitura e visualizações (\"Quem viu\") em anotações, salas e mensagens do chat."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Geração de instalador único Windows (GS-Group-Setup-x64.exe)."
+      }
     ]
   },
   {
@@ -50,8 +193,14 @@
     "titulo": "Servidor Dedicado e Localhost no App Desktop",
     "tag": "Desktop",
     "itens": [
-      { "tipo": "novidade", "texto": "Seleção entre Localhost (com porta configurável) e Servidor Dedicado (com teste de conexão em tempo real)." },
-      { "tipo": "novidade", "texto": "Botão de troca rápida de servidor no topo do aplicativo e opção de perguntar ao iniciar." }
+      {
+        "tipo": "novidade",
+        "texto": "Seleção entre Localhost (com porta configurável) e Servidor Dedicado (com teste de conexão em tempo real)."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Botão de troca rápida de servidor no topo do aplicativo e opção de perguntar ao iniciar."
+      }
     ]
   },
   {
@@ -60,9 +209,18 @@
     "titulo": "Versão Desktop Offline e Exportação de Anotações",
     "tag": "Offline",
     "itens": [
-      { "tipo": "novidade", "texto": "Versão Desktop Offline instalável com PHP portátil e banco SQLite local." },
-      { "tipo": "novidade", "texto": "Modo temporário sem login para uso rápido na versão Offline." },
-      { "tipo": "novidade", "texto": "Exportação de anotações em PDF, Word (.doc), Markdown (.md), texto (.txt) e HTML." }
+      {
+        "tipo": "novidade",
+        "texto": "Versão Desktop Offline instalável com PHP portátil e banco SQLite local."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Modo temporário sem login para uso rápido na versão Offline."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Exportação de anotações em PDF, Word (.doc), Markdown (.md), texto (.txt) e HTML."
+      }
     ]
   },
   {
@@ -71,9 +229,18 @@
     "titulo": "Salas de Trabalho, Feed de Perfil e Amigos",
     "tag": "Social",
     "itens": [
-      { "tipo": "novidade", "texto": "Salas compartilhadas com quadro Kanban (A fazer, Em andamento, Concluído), chat em tempo real e papéis por sala." },
-      { "tipo": "novidade", "texto": "Feed de publicações no perfil com upload de imagens, curtidas e comentários." },
-      { "tipo": "novidade", "texto": "Sistema de amizades com status online/offline, compartilhamento de anotações e central de convites no sino 🔔." }
+      {
+        "tipo": "novidade",
+        "texto": "Salas compartilhadas com quadro Kanban (A fazer, Em andamento, Concluído), chat em tempo real e papéis por sala."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Feed de publicações no perfil com upload de imagens, curtidas e comentários."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Sistema de amizades com status online/offline, compartilhamento de anotações e central de convites no sino 🔔."
+      }
     ]
   },
   {
@@ -82,8 +249,14 @@
     "titulo": "Lançamento Inicial do GS Group",
     "tag": "Base",
     "itens": [
-      { "tipo": "novidade", "texto": "Autenticação de usuários, perfis personalizáveis (foto, capa, bio, tema claro/escuro) e hierarquia de cargos." },
-      { "tipo": "novidade", "texto": "Editor de anotações com Markdown, árvore de pastas/subpastas, lembretes com alertas e painel administrativo." }
+      {
+        "tipo": "novidade",
+        "texto": "Autenticação de usuários, perfis personalizáveis (foto, capa, bio, tema claro/escuro) e hierarquia de cargos."
+      },
+      {
+        "tipo": "novidade",
+        "texto": "Editor de anotações com Markdown, árvore de pastas/subpastas, lembretes com alertas e painel administrativo."
+      }
     ]
   }
 ]

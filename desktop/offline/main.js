@@ -117,7 +117,7 @@ function criarAtalhos(exe) {
             shell.writeShortcutLink(lnk, 'create', {
                 target: exe,
                 cwd: path.dirname(exe),
-                description: 'GS Group Offline — anotações, lembretes e salas sem internet',
+                description: 'GS Group Offline — anotações, lembretes e projetos sem internet',
                 icon: icone,
                 iconIndex: 0,
                 appUserModelId: APP_ID,
@@ -730,7 +730,7 @@ function criarBandeja() {
         { label: '🏠 Home',      click: () => abrirRota('/painel.php') },
         { label: '🗒️ Anotações', click: () => abrirRota('/anotacoes.php') },
         { label: '⏰ Lembretes', click: () => abrirRota('/lembretes.php') },
-        { label: '🏢 Salas',     click: () => abrirRota('/salas.php') },
+        { label: '📁 Projetos',  click: () => abrirRota('/projetos.php') },
         { type: 'separator' },
         { label: '💾 Fazer backup do banco de dados...', click: () => fazerBackup() },
         { label: '♻️ Restaurar backup...',               click: () => restaurarBackup() },

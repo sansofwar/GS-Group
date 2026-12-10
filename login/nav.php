@@ -41,7 +41,7 @@ $emMais = in_array($pagina, ['admin', 'download', 'atualizacoes'], true);
     <nav class="menu" aria-label="Navegação principal">
         <div class="menu-grupo">
             <a href="painel.php" class="<?= $pagina === 'home' ? 'ativo' : '' ?>">🏠 Início</a>
-            <a href="salas.php" class="<?= $pagina === 'salas' ? 'ativo' : '' ?>">🏢 Salas</a>
+            <a href="projetos.php" class="<?= in_array($pagina, ['projetos', 'salas'], true) ? 'ativo' : '' ?>">📁 Projetos</a>
             <a href="anotacoes.php" class="<?= in_array($pagina, ['anotacoes', 'lembretes'], true) ? 'ativo' : '' ?>" title="Anotações e Lembretes">
                 🗒️ Notas<?php if ($lembUrgentes > 0): ?> <span class="badge-alerta" title="<?= $lembUrgentes ?> lembrete(s) urgente(s)"><?= $lembUrgentes ?></span><?php endif; ?>
             </a>

@@ -67,7 +67,7 @@ try {
 }
 
 // Inicialização única do schema e índices (evita ~33 comandos DDL a cada requisição)
-$schemaMarker = sys_get_temp_dir() . '/gs_group_schema_v8_' . md5($dsn) . '.ok';
+$schemaMarker = sys_get_temp_dir() . '/gs_group_schema_v12_' . md5($dsn) . '.ok';
 if (!is_file($schemaMarker)) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS usuarios (
         id            SERIAL PRIMARY KEY,
@@ -174,12 +174,90 @@ if (!is_file($schemaMarker)) {
     $pdo->exec("ALTER TABLE lembretes ADD COLUMN IF NOT EXISTS notificado INTEGER NOT NULL DEFAULT 0");
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS salas (
-        id        SERIAL PRIMARY KEY,
-        dono_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-        nome      TEXT NOT NULL,
-        descricao TEXT NOT NULL DEFAULT '',
-        cor       TEXT NOT NULL DEFAULT '#4f46e5',
-        criado_em TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+        id         SERIAL PRIMARY KEY,
+        dono_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nome       TEXT NOT NULL,
+        descricao  TEXT NOT NULL DEFAULT '',
+        cor        TEXT NOT NULL DEFAULT '#4f46e5',
+        status     TEXT NOT NULL DEFAULT 'ativo',
+        prioridade TEXT NOT NULL DEFAULT 'normal',
+        prazo      TEXT NOT NULL DEFAULT '',
+        orcamento  NUMERIC(12,2) NOT NULL DEFAULT 0,
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+    $pdo->exec("ALTER TABLE salas ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ativo'");
+    $pdo->exec("ALTER TABLE salas ADD COLUMN IF NOT EXISTS prioridade TEXT NOT NULL DEFAULT 'normal'");
+    $pdo->exec("ALTER TABLE salas ADD COLUMN IF NOT EXISTS prazo TEXT NOT NULL DEFAULT ''");
+    $pdo->exec("ALTER TABLE salas ADD COLUMN IF NOT EXISTS orcamento NUMERIC(12,2) NOT NULL DEFAULT 0");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS projeto_marcos (
+        id         SERIAL PRIMARY KEY,
+        sala_id    INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        titulo     TEXT NOT NULL,
+        descricao  TEXT NOT NULL DEFAULT '',
+        prazo      TEXT NOT NULL DEFAULT '',
+        concluido  INTEGER NOT NULL DEFAULT 0,
+        criado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS projeto_configuracoes (
+        id      SERIAL PRIMARY KEY,
+        sala_id INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        chave   TEXT NOT NULL,
+        valor   TEXT NOT NULL DEFAULT '',
+        UNIQUE(sala_id, chave)
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS projeto_terminais (
+        id         SERIAL PRIMARY KEY,
+        sala_id    INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        nome       TEXT NOT NULL DEFAULT 'Terminal #1',
+        cwd        TEXT NOT NULL DEFAULT '',
+        porta      INTEGER DEFAULT NULL,
+        pid        INTEGER DEFAULT NULL,
+        criado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS projeto_terminal_logs (
+        id          SERIAL PRIMARY KEY,
+        terminal_id INTEGER NOT NULL REFERENCES projeto_terminais(id) ON DELETE CASCADE,
+        sala_id     INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        usuario_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        comando     TEXT NOT NULL DEFAULT '',
+        saida       TEXT NOT NULL DEFAULT '',
+        codigo_exit INTEGER NOT NULL DEFAULT 0,
+        cwd         TEXT NOT NULL DEFAULT '',
+        criado_em   TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS projeto_servidores (
+        id                SERIAL PRIMARY KEY,
+        sala_id           INTEGER NOT NULL UNIQUE REFERENCES salas(id) ON DELETE CASCADE,
+        nome              TEXT NOT NULL DEFAULT '',
+        tipo              TEXT NOT NULL DEFAULT 'http_json',
+        host              TEXT NOT NULL DEFAULT '',
+        porta             INTEGER NOT NULL DEFAULT 0,
+        rcon_porta        INTEGER DEFAULT NULL,
+        rcon_senha        TEXT NOT NULL DEFAULT '',
+        status_url        TEXT NOT NULL DEFAULT '',
+        acao_url          TEXT NOT NULL DEFAULT '',
+        api_token         TEXT NOT NULL DEFAULT '',
+        capacidade_manual INTEGER DEFAULT NULL,
+        atualizado_por    INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        atualizado_em     TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
+    )");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS projeto_servidor_logs (
+        id         SERIAL PRIMARY KEY,
+        sala_id    INTEGER NOT NULL REFERENCES salas(id) ON DELETE CASCADE,
+        usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+        acao       TEXT NOT NULL DEFAULT '',
+        comando    TEXT NOT NULL DEFAULT '',
+        resposta   TEXT NOT NULL DEFAULT '',
+        sucesso    INTEGER NOT NULL DEFAULT 1,
+        criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
     )");
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS sala_membros (
@@ -281,10 +359,12 @@ if (!is_file($schemaMarker)) {
         parcelas_total     INTEGER DEFAULT NULL,
         parcelas_restantes INTEGER DEFAULT NULL,
         ativo              INTEGER NOT NULL DEFAULT 1,
+        sala_id            INTEGER REFERENCES salas(id) ON DELETE SET NULL,
         criado_em          TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
     )");
     $pdo->exec("ALTER TABLE contabil_fixos ADD COLUMN IF NOT EXISTS parcelas_total INTEGER DEFAULT NULL");
     $pdo->exec("ALTER TABLE contabil_fixos ADD COLUMN IF NOT EXISTS parcelas_restantes INTEGER DEFAULT NULL");
+    $pdo->exec("ALTER TABLE contabil_fixos ADD COLUMN IF NOT EXISTS sala_id INTEGER REFERENCES salas(id) ON DELETE SET NULL");
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS contabil_lancamentos (
         id         SERIAL PRIMARY KEY,
@@ -296,8 +376,10 @@ if (!is_file($schemaMarker)) {
         data_ref   TEXT NOT NULL,
         status     TEXT NOT NULL DEFAULT 'pago',
         fixo_id    INTEGER REFERENCES contabil_fixos(id) ON DELETE SET NULL,
+        sala_id    INTEGER REFERENCES salas(id) ON DELETE SET NULL,
         criado_em  TEXT NOT NULL DEFAULT " . PG_NOW_UTC . "
     )");
+    $pdo->exec("ALTER TABLE contabil_lancamentos ADD COLUMN IF NOT EXISTS sala_id INTEGER REFERENCES salas(id) ON DELETE SET NULL");
 
     // Chat privado entre amigos (barra retrátil estilo Facebook)
     $pdo->exec("CREATE TABLE IF NOT EXISTS mensagens_privadas (
@@ -317,6 +399,13 @@ if (!is_file($schemaMarker)) {
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_amizades_usuario_status ON amizades(usuario_id, status)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_lembretes_usuario_status_dt ON lembretes(usuario_id, concluido, data_hora)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_salas_dono ON salas(dono_id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_salas_status ON salas(status)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_projeto_marcos_sala ON projeto_marcos(sala_id, concluido)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_contabil_lanc_sala ON contabil_lancamentos(sala_id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_contabil_fixos_sala ON contabil_fixos(sala_id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_projeto_terminais_sala ON projeto_terminais(sala_id, id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_projeto_term_logs_term ON projeto_terminal_logs(terminal_id, id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS idx_projeto_srv_logs_sala ON projeto_servidor_logs(sala_id, id DESC)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_sala_membros_usuario_status ON sala_membros(usuario_id, status)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_sala_quadro_sala_status ON sala_quadro(sala_id, status)");
     $pdo->exec("CREATE INDEX IF NOT EXISTS idx_sala_mensagens_sala_id ON sala_mensagens(sala_id, id)");
@@ -437,7 +526,7 @@ function registrar_evento_sala($salaId, $usuarioId, $texto) {
 define('PERMISSOES_SALA', [
     'leitor' => [
         'nivel' => 1, 'nome' => 'Leitor', 'icone' => '👀',
-        'desc'  => 'Apenas visualiza o quadro e os membros da sala.',
+        'desc'  => 'Apenas visualiza o gerenciamento, o quadro e os membros do projeto.',
     ],
     'colaborador' => [
         'nivel' => 2, 'nome' => 'Colaborador', 'icone' => '✍️',
@@ -449,11 +538,11 @@ define('PERMISSOES_SALA', [
     ],
     'gerente' => [
         'nivel' => 4, 'nome' => 'Gerente', 'icone' => '⭐',
-        'desc'  => 'Gerencia o quadro e convida/remove membros comuns.',
+        'desc'  => 'Gerencia o projeto, marcos, quadro e convida/remove membros comuns.',
     ],
     'dono' => [
         'nivel' => 5, 'nome' => 'Dono', 'icone' => '👑',
-        'desc'  => 'Controle total da sala, membros e permissões.',
+        'desc'  => 'Controle total do projeto, configurações, membros e permissões.',
     ],
 ]);
 
